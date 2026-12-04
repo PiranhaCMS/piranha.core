@@ -1,0 +1,75 @@
+{
+  "generated_at": "2026-12-04T11:36:34Z",
+  "commit": "90f9636b10f9e80b2bfaf7c45daa61d01d012f5a",
+  "languages": [
+    "csharp",
+    "javascript",
+    "vue",
+    "razor (cshtml)",
+    "scss",
+    "bash"
+  ],
+  "frameworks": [
+    "dotnet (net8.0; net9.0 multi-target)",
+    "aspnetcore (MVC, Razor Pages, Web API)",
+    "entity-framework-core (SQLite, SQL Server, MySQL/Pomelo, PostgreSQL/Npgsql)",
+    "aspnetcore-identity",
+    "signalr",
+    "vue 2 (Manager UI, compiled via gulp)",
+    "xunit"
+  ],
+  "build_systems": [
+    "msbuild / dotnet CLI (Piranha.sln, 27 .csproj)",
+    "npm + gulp (Manager and example front-end assets)"
+  ],
+  "file_counts_by_extension": {
+    ".cs": 774,
+    ".resx": 468,
+    ".js": 123,
+    ".cshtml": 108,
+    ".scss": 62,
+    ".vue": 44,
+    ".png": 35,
+    ".woff2": 35,
+    ".csproj": 27,
+    ".css": 22,
+    ".json": 18,
+    ".jpg": 18,
+    ".md": 17,
+    ".svg": 7,
+    ".yml": 7,
+    ".woff": 5,
+    ".ttf": 3,
+    ".eot": 3,
+    ".sh": 3,
+    ".defaults": 2,
+    ".txt": 1,
+    ".props": 1,
+    ".targets": 1,
+    ".gitignore": 1,
+    ".sln": 1
+  },
+  "crg_node_kinds": {
+    "Class": 903,
+    "File": 855,
+    "Function": 1746
+  },
+  "crg_edge_kinds": {
+    "CALLS": 72426,
+    "CONTAINS": 3284,
+    "IMPORTS_FROM": 2064,
+    "INHERITS": 557
+  },
+  "crg_file_languages": {
+    "bash": 3,
+    "csharp": 774,
+    "javascript": 34,
+    "vue": 44
+  },
+  "evidence": [
+    "Directory.Build.props (TargetFrameworks net8.0;net9.0)",
+    "data/*/ *.csproj (EF Core providers)",
+    "core/Piranha.Manager/package.json (vue 2.6.10, gulp 4, @microsoft/signalr)",
+    "test/*/ *.csproj (xunit 2.7.0, coverlet.msbuild 6.0.2)"
+  ]
+}

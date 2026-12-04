@@ -1,0 +1,11 @@
+{
+  "state": "skipped",
+  "reason": "no-java-sources",
+  "started_at": "2026-12-04T11:33:52.876Z",
+  "completed_at": "2026-12-04T11:33:53.058Z",
+  "duration_ms": 182,
+  "index_path": "/Users/ali/workspace/dotnet-legacy-repos/piranha-1/.aura/artifacts/codebase-intelligence/scip/index.scip",
+  "json_path": "/Users/ali/workspace/dotnet-legacy-repos/piranha-1/.aura/artifacts/codebase-intelligence/scip/index.scip.json",
+  "produced_at_commit": "90f9636b10f9e80b2bfaf7c45daa61d01d012f5a",
+  "produced_at_ref": "master"
+}

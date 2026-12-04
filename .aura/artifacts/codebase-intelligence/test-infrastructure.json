@@ -1,0 +1,153 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-04T12:10:00Z",
+  "project_state": "brownfield",
+  "coverage_tool": {
+    "present": true,
+    "tool": "coverlet (coverlet.msbuild 6.0.2 + coverlet.collector 6.0.2), reported to Coveralls in CI",
+    "level": null,
+    "evidence": [
+      "test/Piranha.Tests/Piranha.Tests.csproj: PackageReference coverlet.msbuild 6.0.2 and coverlet.collector 6.0.2",
+      "test/Piranha.Manager.Tests/Piranha.Manager.Tests.csproj: PackageReference coverlet.msbuild 6.0.2 and coverlet.collector 6.0.2",
+      ".github/workflows/dotnet.yml: dotnet test -f net9.0 ... /p:CollectCoverage=true /p:CoverletOutputFormat=\"json,lcov\"; coverallsapp/github-action uploads ./coverage/lcov.net9.0.info",
+      "test.sh: dotnet test ... /p:CollectCoverage=true",
+      "No local coverage report present (coverage/ directory absent), so level is not recorded"
+    ]
+  },
+  "coverage_gaps": {
+    "summary": "Automated tests concentrate on core/Piranha services and the EF Core data layer on SQLite (test/Piranha.Tests, 937 tests). Largest unprotected areas: the Manager (core/Piranha.Manager: API controllers, Manager services such as PageService/PostService, Vue UI), which has 1 test; ASP.NET Core integration (core/Piranha.AspNetCore, core/Piranha.AspNetCore.Hosting, core/Piranha.WebApi), which has no test project; Identity (identity/*), which has 1 test; the non-SQLite EF providers (SQL Server, MySQL, PostgreSQL) and their migrations; Azure Blob storage; and the Manager front-end (44 .vue components, no JS test runner).",
+    "references": [],
+    "evidence": [
+      "test/Piranha.Tests/Piranha.Tests.csproj ProjectReferences: core/Piranha, core/Piranha.AttributeBuilder, core/Piranha.ImageSharp, core/Piranha.Local.FileStorage, data/Piranha.Data.EF, data/Piranha.Data.EF.SQLite only",
+      "test/Piranha.Manager.Tests: 1 test (dotnet test run 2026-12-04: Total 1)",
+      "test/Piranha.AspNetCore.Identity.Tests: 1 test (dotnet test run 2026-12-04: Total 1)",
+      "No test project references core/Piranha.AspNetCore, core/Piranha.WebApi, core/Piranha.Azure.BlobStorage, or data/Piranha.Data.EF.{SQLServer,MySql,PostgreSql} (test/*/*.csproj)",
+      "core/Piranha.Manager/package.json declares no test runner; 44 .vue files under core/Piranha.Manager/assets/src"
+    ]
+  },
+  "fragility_signals": [
+    {
+      "type": "concurrency",
+      "description": "All DB-backed test classes share one SQLite file (./piranha.tests.db) and the local uploads/ folder. 18 classes are serialized in the 'Integration tests' xUnit collection, but DB-backed classes outside it (App, Blocks, Fields, MediaMgr, MemCache, Sitemaps) run in their own collections. xunit.runner.json enables parallelizeTestCollections, and build/tests.runsettings DisableParallelization applies only to MSTest/NUnit. The first local run on 2026-12-04 failed CommentTestsMemoryCache tests (1 ms each, consistent with fixture setup failure); three reruns passed 937/937.",
+      "evidence": [
+        "test/Piranha.Tests/BaseTestsAsync.cs:38 (UseSqlite \"Filename=./piranha.tests.db\")",
+        "test/Piranha.Tests/BaseTests.cs:57 (UseSqlite \"Filename=./piranha.tests.db\")",
+        "test/Piranha.Tests/BaseTests.cs:22 (Local.FileStorage \"uploads/\")",
+        "test/Piranha.Tests/xunit.runner.json:4 (\"parallelizeTestCollections\": true)",
+        "test/Piranha.Tests/Blocks.cs:18 (BaseTestsAsync without [Collection(\"Integration tests\")])",
+        "test/Piranha.Tests/App.cs:17 (BaseTests without [Collection(\"Integration tests\")])",
+        "test/Piranha.Tests/Services/CommentTests.cs:20-21 (CommentTestsMemoryCache, failed on first run)"
+      ]
+    },
+    {
+      "type": "time",
+      "description": "DateFieldConversions reads DateTime.Now and asserts the implicit conversion preserves it. It does not depend on clock progression, so the risk is low, but the test reads the system clock instead of a fixed date.",
+      "evidence": [
+        "test/Piranha.Tests/Fields.cs:250"
+      ]
+    }
+  ],
+  "runtime_profile": {
+    "not_measured": false,
+    "reason": null,
+    "unit": {
+      "wall_clock_seconds": 7,
+      "test_count": 2
+    },
+    "integration": {
+      "wall_clock_seconds": 61,
+      "test_count": 937
+    },
+    "hotspots": [],
+    "scoped_commands": [
+      {
+        "tier": "integration",
+        "command": "dotnet test test/Piranha.Tests -f net9.0 -s build/tests.runsettings --filter \"FullyQualifiedName~Piranha.Tests.Services.PageTests\"",
+        "evidence": [
+          ".github/workflows/dotnet.yml (dotnet test -f net9.0 -s build/tests.runsettings)",
+          "test/Piranha.Tests/Piranha.Tests.csproj (xunit; VSTest --filter supported)"
+        ]
+      },
+      {
+        "tier": "unit",
+        "command": "dotnet test test/Piranha.Manager.Tests -f net9.0 --filter \"FullyQualifiedName~<ClassName>\"",
+        "evidence": [
+          "test/Piranha.Manager.Tests/Piranha.Manager.Tests.csproj (xunit)",
+          "test/Piranha.AspNetCore.Identity.Tests (xunit; same pattern)"
+        ]
+      }
+    ],
+    "evidence": [
+      "Measured 2026-12-04 with DOTNET_ROLL_FORWARD=Major on the .NET 10.0.14 runtime (only runtime installed; projects target net8.0/net9.0): dotnet test <project> -f net9.0 --no-build -s build/tests.runsettings",
+      "test/Piranha.Tests: Passed 937, Duration 57-58 s, wall clock 61 s on a fresh piranha.tests.db",
+      "test/Piranha.Manager.Tests: 1 test, 21 ms (2 s wall); test/Piranha.AspNetCore.Identity.Tests: 1 test, 2 s (5 s wall)",
+      "Per-test durations from --logger console;verbosity=normal sum to only a few seconds; most of the 58 s is per-class fixture setup (InitializeAsync seeding over SQLite), which xUnit does not attribute to tests, so no per-class hotspot is reported"
+    ]
+  },
+  "remediation": [
+    {
+      "rank": 1,
+      "title": "Isolate the shared SQLite test database (and uploads/ folder) per test collection, or put every DB-backed class in the 'Integration tests' collection, to remove the intermittent first-run failures",
+      "priority": "high",
+      "dimension": "fragility",
+      "evidence": [
+        "test/Piranha.Tests/BaseTestsAsync.cs:38",
+        "test/Piranha.Tests/xunit.runner.json:4",
+        "First local run 2026-12-04 failed CommentTestsMemoryCache; reruns passed"
+      ]
+    },
+    {
+      "rank": 2,
+      "title": "Add tests for the Manager service and controller layer (core/Piranha.Manager), currently covered by 1 test",
+      "priority": "high",
+      "dimension": "coverage_gaps",
+      "evidence": [
+        "test/Piranha.Manager.Tests: Total 1",
+        "risk-areas.md: Manager PageService 863 lines, call in-degree 16"
+      ]
+    },
+    {
+      "rank": 3,
+      "title": "Produce a local coverage baseline (coverlet is already wired) so behavior drift is measurable per change",
+      "priority": "medium",
+      "dimension": "coverage_tool",
+      "evidence": [
+        ".github/workflows/dotnet.yml /p:CollectCoverage=true",
+        "No local coverage report present"
+      ]
+    },
+    {
+      "rank": 4,
+      "title": "Add a test project for ASP.NET Core integration (core/Piranha.AspNetCore, Hosting, WebApi)",
+      "priority": "medium",
+      "dimension": "coverage_gaps",
+      "evidence": [
+        "No test/*/*.csproj references core/Piranha.AspNetCore or core/Piranha.WebApi"
+      ]
+    },
+    {
+      "rank": 5,
+      "title": "Document or provision the net8.0/net9.0 runtimes for local test runs (only .NET 10 is installed; tests ran via DOTNET_ROLL_FORWARD=Major)",
+      "priority": "medium",
+      "dimension": "runtime_profile",
+      "evidence": [
+        "dotnet --list-runtimes: Microsoft.NETCore.App 10.0.14 only",
+        "Directory.Build.props: TargetFrameworks net8.0;net9.0"
+      ]
+    },
+    {
+      "rank": 6,
+      "title": "Replace DateTime.Now with a fixed date in DateFieldConversions",
+      "priority": "low",
+      "dimension": "fragility",
+      "evidence": [
+        "test/Piranha.Tests/Fields.cs:250"
+      ]
+    }
+  ],
+  "notes": [
+    "Advisory only: this assessment ranks a recommended 'improve testing first' workstream and never gates any workflow step.",
+    "Test tiers are not separated in this repository. 'integration' = test/Piranha.Tests (mostly SQLite-backed service tests, with some pure unit tests mixed in); 'unit' = test/Piranha.Manager.Tests + test/Piranha.AspNetCore.Identity.Tests.",
+    "CI (.github/workflows/dotnet.yml, dotnet_win.yml) runs on .NET SDK 9.0.x; local timings were taken on the .NET 10 runtime via roll-forward and may differ."
+  ]
+}
