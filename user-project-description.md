@@ -35,5 +35,4 @@ ASP.NET Identity integration (`identity/`), example web apps (`examples/MvcWeb`,
 `examples/RazorWeb`) and xUnit test projects (`test/`).
 
 ## Open Items
-- `.aura/settings.json` has no `git.base_branch` / `git.pr_required`.
 - Behavior that must be preserved and explicit non-goals: not yet defined.
