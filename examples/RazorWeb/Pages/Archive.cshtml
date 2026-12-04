@@ -16,6 +16,7 @@
 }
 @section head {
     @WebApp.MetaTags(Model.Data)
+    <link rel="alternate" type="application/rss+xml" title="@Model.Data.Title" href="@Model.Data.Permalink/rss" />
 }
 
 <header @(hasImage ? "class=has-image" : "") @(hasImage ? $"style=background-image:url({ @Url.Content(WebApp.Media.ResizeImage(Model.Data.PrimaryImage, 1920, 400)) })" : "")>
