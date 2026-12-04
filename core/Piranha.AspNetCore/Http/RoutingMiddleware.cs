@@ -10,6 +10,7 @@
 
 using System.Globalization;
 using System.Text;
+using System.Xml;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -323,6 +324,33 @@ public class RoutingMiddleware : MiddlewareBase
                             route.Append(segments[n]);
                         }
                     }
+                    else if (post == null && _options.UseFeedRouting && IsFeedRequest(context, segments, pos))
+                    {
+                        // This is a request for the archive's RSS feed
+                        var prefix = service.Site.SitePrefix != null ? $"/{ service.Site.SitePrefix }" : "";
+                        var baseUrl = context.Request.Scheme + "://" + context.Request.Host.Host
+                            + (context.Request.Host.Port.HasValue ? $":{ context.Request.Host.Port }" : "") + prefix;
+                        var posts = await api.Posts.GetPublishedAsync<PostInfo>(page.Id, 0, ArchiveFeed.MaxItems)
+                            .ConfigureAwait(false);
+                        var feed = ArchiveFeed.Build(page, posts, baseUrl);
+
+                        using var stream = new MemoryStream();
+                        using (var writer = XmlWriter.Create(stream, new XmlWriterSettings { Encoding = new UTF8Encoding(false) }))
+                        {
+                            feed.Save(writer);
+                        }
+
+                        context.Response.StatusCode = 200;
+                        context.Response.ContentType = ArchiveFeed.ContentType;
+                        context.Response.ContentLength = stream.Length;
+
+                        if (!HttpMethods.IsHead(context.Request.Method))
+                        {
+                            stream.Position = 0;
+                            await stream.CopyToAsync(context.Response.Body).ConfigureAwait(false);
+                        }
+                        return;
+                    }
                     else if (post == null)
                     {
                         // This is an archive, check for archive params
@@ -471,6 +499,21 @@ public class RoutingMiddleware : MiddlewareBase
             }
         }
         await _next.Invoke(context);
+    }
+
+    /// <summary>
+    /// Checks if the request is a GET or HEAD request for the feed
+    /// of the archive, i.e. the only segment after it is "rss".
+    /// </summary>
+    /// <param name="context">The current http context</param>
+    /// <param name="segments">The url segments</param>
+    /// <param name="pos">The position after the archive</param>
+    /// <returns>If this is a feed request</returns>
+    private static bool IsFeedRequest(HttpContext context, string[] segments, int pos)
+    {
+        return (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+            && segments.Length == pos + 1
+            && string.Equals(segments[pos], "rss", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
