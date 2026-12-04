@@ -7,12 +7,14 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Piranha.AspNetCore;
 using Piranha.AspNetCore.Services;
 using Piranha.AttributeBuilder;
 using Piranha.AspNetCore.Http;
@@ -90,12 +92,16 @@ namespace Piranha.Acceptance.Drivers
         /// <param name="callerHasPermission">Whether the calling user holds the post API permission.</param>
         /// <param name="siteRouting">Whether Piranha's RoutingMiddleware serves the site's pages (archives) as well; off by default.</param>
         /// <param name="baseAddress">The scheme and host requests are made to, e.g. https://example.org.</param>
+        /// <param name="routingOptions">Configures the RoutingMiddleware options (e.g. UseFeedRouting); null keeps the defaults.</param>
+        /// <param name="echoRoutedRequest">Whether a request the routing middleware did not answer is answered with the routed path and query as plain text (e.g. /post?id=..), so the route chosen is observable; needs <paramref name="siteRouting"/>.</param>
         /// <returns>The running host; dispose it to release it.</returns>
         public static WebApiTestHost Start(
             bool allowAnonymousAccess = true,
             bool callerHasPermission = false,
             bool siteRouting = false,
-            string baseAddress = DefaultBaseAddress)
+            string baseAddress = DefaultBaseAddress,
+            Action<RoutingOptions> routingOptions = null,
+            bool echoRoutedRequest = false)
         {
             HostLock.Wait();
             try
@@ -116,6 +122,10 @@ namespace Piranha.Acceptance.Drivers
                         if (siteRouting)
                         {
                             services.AddScoped<IApplicationService, ApplicationService>();
+                            if (routingOptions != null)
+                            {
+                                services.Configure(routingOptions);
+                            }
                         }
                     })
                     .Configure(app =>
@@ -123,6 +133,15 @@ namespace Piranha.Acceptance.Drivers
                         if (siteRouting)
                         {
                             app.UseMiddleware<RoutingMiddleware>();
+                            if (echoRoutedRequest)
+                            {
+                                app.Run(async context =>
+                                {
+                                    context.Response.StatusCode = 200;
+                                    context.Response.ContentType = "text/plain";
+                                    await context.Response.WriteAsync(context.Request.Path + context.Request.QueryString.ToString());
+                                });
+                            }
                         }
                         app.UseRouting();
                         app.UseAuthentication();
@@ -200,6 +219,7 @@ namespace Piranha.Acceptance.Drivers
         /// <param name="blockText">The text of a content block, or null for a post without blocks.</param>
         /// <param name="excerpt">The excerpt, or null for none.</param>
         /// <param name="category">The category title; null uses "Acceptance".</param>
+        /// <param name="slug">The post slug; null lets Piranha derive it from the title.</param>
         /// <returns>The post id.</returns>
         public Guid CreatePost(
             Guid archiveId,
@@ -207,7 +227,8 @@ namespace Piranha.Acceptance.Drivers
             DateTime? published,
             string blockText = null,
             string excerpt = null,
-            string category = null)
+            string category = null,
+            string slug = null)
         {
             using (var scope = _server.Services.CreateScope())
             {
@@ -216,6 +237,7 @@ namespace Piranha.Acceptance.Drivers
                 post.Id = Guid.NewGuid();
                 post.BlogId = archiveId;
                 post.Title = title;
+                post.Slug = slug;
                 post.Excerpt = excerpt;
                 post.Category = new Taxonomy { Title = category ?? "Acceptance" };
                 post.Published = published;

@@ -109,6 +109,28 @@ namespace Piranha.Acceptance.Features
             Assert.All(feed.AllLinks, link => Assert.StartsWith("https://example.org/", link));
         }
 
+        // AC-001
+        // aura-scenario: Scenario: With feed routing switched off the /rss address is not served as a feed
+        [Fact]
+        public void FeedRequest_FeedRoutingSwitchedOff_IsNotServedAsAFeed()
+        {
+            var answer = _dsl.ArchiveRssWithFeedRoutingOff();
+
+            Assert.False(answer.IsFeed, "The /rss address was served as a feed although feed routing is off");
+            Assert.True(answer.RoutedAsArchive, "The request did not fall through to the archive route: " + answer.Body);
+        }
+
+        // AC-001
+        // aura-scenario: Scenario: A post whose slug is rss is served as the post, not as the feed
+        [Fact]
+        public void FeedRequest_ArchiveHoldsPostNamedRss_RoutesToThePostNotTheFeed()
+        {
+            var answer = _dsl.ArchiveRssAddressOfPostNamedRss();
+
+            Assert.False(answer.IsFeed, "The /rss address was served as a feed although a post is named rss");
+            Assert.True(answer.RoutedAsPost, "The request was not routed to the post named rss: " + answer.Body);
+        }
+
         // AC-006
         // aura-scenario: Scenario: The RazorWeb archive page advertises the feed
         [Fact]

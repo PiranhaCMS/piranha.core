@@ -208,6 +208,51 @@ namespace Piranha.Acceptance.Dsl
             return new FeedItemsOutcome(feed.Status, feed.Items, feed.Archive, feed.ArchiveUrl);
         }
 
+        /// <summary>Seeds an archive with a published post and requests its /rss address while the site's feed routing is switched off.</summary>
+        /// <returns>What the address answered; routing was echoed, so the target shows where the request went instead.</returns>
+        // AC-001
+        public RoutedOutcome ArchiveRssWithFeedRoutingOff()
+        {
+            using (var host = HttpDriver.InProcess(
+                siteRouting: true,
+                routingOptions: o => o.UseFeedRouting = false,
+                echoRoutedRequest: true))
+            {
+                var seeded = SeedArchive(host, new ArchiveSpec(published: 1), "feed-off-" + Guid.NewGuid().ToString("N"));
+                return Request(host, seeded.Permalink + "/rss", seeded.Id, null);
+            }
+        }
+
+        /// <summary>Seeds an archive holding a published post whose slug is rss and requests the /rss address.</summary>
+        /// <returns>What the address answered, with the id of the post named rss.</returns>
+        // AC-001
+        public RoutedOutcome ArchiveRssAddressOfPostNamedRss()
+        {
+            using (var host = HttpDriver.InProcess(siteRouting: true, echoRoutedRequest: true))
+            {
+                var seeded = SeedArchive(host, new ArchiveSpec(published: 1), "post-rss-" + Guid.NewGuid().ToString("N"));
+                var created = host.Exec(
+                    HttpDriver.CreatePostAction,
+                    new Dictionary<string, object>
+                    {
+                        ["archiveId"] = seeded.Id,
+                        ["title"] = "A post named rss",
+                        ["published"] = new DateTime(2021, 1, 1, 12, 0, 0),
+                        ["slug"] = "rss"
+                    }).Observation;
+                return Request(host, seeded.Permalink + "/rss", seeded.Id, (Guid)created["postId"]);
+            }
+        }
+
+        private static RoutedOutcome Request(HttpDriver host, string target, Guid archiveId, Guid? postId)
+        {
+            var result = host.Fetch(target);
+            var body = result.Observation.TryGetValue(HttpDriver.BodyKey, out var b) ? (string)b : string.Empty;
+            var contentType = result.Observation.TryGetValue(HttpDriver.ContentTypeKey, out var c) ? (string)c : null;
+            return new RoutedOutcome(
+                (int)result.Observation[HttpDriver.StatusKey], contentType, body, ParseXml(body), archiveId, postId);
+        }
+
         /// <summary>Opens the RazorWeb blog archive page and reads the address of the RSS feed its head advertises.</summary>
         /// <returns>The href of the head link of type application/rss+xml, or null when the head has none.</returns>
         // AC-006
@@ -535,6 +580,56 @@ namespace Piranha.Acceptance.Dsl
 
         /// <summary>Gets the item category.</summary>
         public string Category { get; }
+    }
+
+    /// <summary>What an archive's /rss address answered when the route taken is echoed.</summary>
+    public sealed class RoutedOutcome
+    {
+        /// <summary>Creates an outcome.</summary>
+        /// <param name="status">The HTTP status.</param>
+        /// <param name="contentType">The response media type, or null.</param>
+        /// <param name="body">The response body.</param>
+        /// <param name="document">The body parsed as XML, or null when it is not XML.</param>
+        /// <param name="archiveId">The archive that was requested.</param>
+        /// <param name="postId">The post named rss, or null.</param>
+        public RoutedOutcome(int status, string contentType, string body, XDocument document, Guid archiveId, Guid? postId)
+        {
+            Status = status;
+            ContentType = contentType;
+            Body = body;
+            Document = document;
+            ArchiveId = archiveId;
+            PostId = postId;
+        }
+
+        /// <summary>Gets the HTTP status.</summary>
+        public int Status { get; }
+
+        /// <summary>Gets the response media type, or null.</summary>
+        public string ContentType { get; }
+
+        /// <summary>Gets the response body: the routed path and query when the request was not answered as a feed.</summary>
+        public string Body { get; }
+
+        /// <summary>Gets the body parsed as XML, or null when it is not XML.</summary>
+        public XDocument Document { get; }
+
+        /// <summary>Gets the archive that was requested.</summary>
+        public Guid ArchiveId { get; }
+
+        /// <summary>Gets the post named rss, or null.</summary>
+        public Guid? PostId { get; }
+
+        /// <summary>Gets whether the response is an RSS feed (RSS media type or an rss document).</summary>
+        public bool IsFeed =>
+            string.Equals(ContentType, "application/rss+xml", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Document?.Root?.Name.LocalName, "rss", StringComparison.Ordinal);
+
+        /// <summary>Gets whether the request was routed as the archive page itself.</summary>
+        public bool RoutedAsArchive => Body.StartsWith("/archive?id=" + ArchiveId, StringComparison.Ordinal);
+
+        /// <summary>Gets whether the request was routed as the post named rss.</summary>
+        public bool RoutedAsPost => PostId.HasValue && Body.StartsWith("/post?id=" + PostId.Value, StringComparison.Ordinal);
     }
 
     /// <summary>What an archive's feed address answered.</summary>

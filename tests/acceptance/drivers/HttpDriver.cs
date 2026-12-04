@@ -25,7 +25,7 @@ namespace Piranha.Acceptance.Drivers
         /// <summary>Action seeding an archive page in the in-process host (parameters: title, optional slug; observes archiveId, archiveSlug, archivePermalink).</summary>
         public const string CreateArchiveAction = "CreateArchive";
 
-        /// <summary>Action seeding a post in the in-process host (parameters: archiveId, title; optional published (null = draft, WebApiTestHost.FarFuture = future-dated), blockText, excerpt, category; observes postId).</summary>
+        /// <summary>Action seeding a post in the in-process host (parameters: archiveId, title; optional published (null = draft, WebApiTestHost.FarFuture = future-dated), blockText, excerpt, category, slug; observes postId).</summary>
         public const string CreatePostAction = "CreatePost";
 
         private readonly string _baseUrl;
@@ -53,13 +53,17 @@ namespace Piranha.Acceptance.Drivers
         /// <param name="callerHasPermission">Whether the calling user holds the post API permission.</param>
         /// <param name="siteRouting">Whether Piranha's RoutingMiddleware serves archive pages too (off by default).</param>
         /// <param name="baseAddress">The scheme and host requests are made to, e.g. https://example.org.</param>
+        /// <param name="routingOptions">Configures the RoutingMiddleware options (e.g. UseFeedRouting); null keeps the defaults.</param>
+        /// <param name="echoRoutedRequest">Whether a request routing did not answer is answered with the routed path and query as plain text.</param>
         /// <returns>The driver; dispose it to stop the host.</returns>
         public static HttpDriver InProcess(
             bool allowAnonymousAccess = true,
             bool callerHasPermission = false,
             bool siteRouting = false,
-            string baseAddress = WebApiTestHost.DefaultBaseAddress) =>
-            new HttpDriver(WebApiTestHost.Start(allowAnonymousAccess, callerHasPermission, siteRouting, baseAddress));
+            string baseAddress = WebApiTestHost.DefaultBaseAddress,
+            Action<Piranha.AspNetCore.RoutingOptions> routingOptions = null,
+            bool echoRoutedRequest = false) =>
+            new HttpDriver(WebApiTestHost.Start(allowAnonymousAccess, callerHasPermission, siteRouting, baseAddress, routingOptions, echoRoutedRequest));
 
         /// <summary>Stops the in-process host, if this driver owns one.</summary>
         public void Dispose() => _host?.Dispose();
@@ -111,7 +115,8 @@ namespace Piranha.Acceptance.Drivers
                     Optional<DateTime?>(parameters, "published"),
                     Optional<string>(parameters, "blockText"),
                     Optional<string>(parameters, "excerpt"),
-                    Optional<string>(parameters, "category"));
+                    Optional<string>(parameters, "category"),
+                    Optional<string>(parameters, "slug"));
                 return new Result(true, new Dictionary<string, object> { ["postId"] = id });
             }
             return new Result(false, new Dictionary<string, object> { ["error"] = "HttpDriver has no action " + action });
