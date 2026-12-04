@@ -47,3 +47,7 @@ M3 LLM grounding probes are deferred in the scan skill. Claims in `risk-areas.md
 
 - File fan-in uses **simple type names**. Same-named types (`Content`, `Page`, `Post`, `Media`, `Site`, `Permission(s)`, `Module`, `Utils`, `IDb`) share counts across the domain model, the EF entity and localization marker classes.
 - DI-injected coupling (`IApi`, `I*Service`, `I*Repository`) is invisible to CRG. Service and repository classes rank LOW on fan-in even though they sit on the main content workflow.
+
+## Re-check (2026-12-04, bootstrap re-run)
+
+HEAD moved from `90f9636b` after the scan, but no `.cs`, `.csproj`, `.props`, front-end or Razor file changed (only AURA scaffolding, memory, ignore files and docs). The structural artifacts remain valid, so no refresh was run. Mode stays `crg-only`; aura-sense was not used (operator instruction `no aura-sense`).
