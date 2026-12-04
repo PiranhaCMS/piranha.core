@@ -113,5 +113,16 @@ namespace Piranha.Acceptance.Features
             Assert.Equal(200, status);
             Assert.Equal(2, listed);
         }
+
+        // Brief assumption (invalid paging is a bad request): not tied to an acceptance criterion.
+        [Theory]
+        [InlineData(-1, 10)]
+        [InlineData(0, 0)]
+        public void List_InvalidPaging_RespondsBadRequest(int index, int pageSize)
+        {
+            var outcome = _dsl.PostListPage(new ArchiveSpec(published: 2), index, pageSize);
+
+            Assert.Equal(400, outcome.Status);
+        }
     }
 }

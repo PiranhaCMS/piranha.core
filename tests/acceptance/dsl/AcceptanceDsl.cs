@@ -218,7 +218,7 @@ namespace Piranha.Acceptance.Dsl
                         fields.TryGetValue("title", out var t) ? t.GetString() : null,
                         fields.TryGetValue("slug", out var s) ? s.GetString() : null,
                         fields.TryGetValue("published", out var d) && d.ValueKind == JsonValueKind.String ? d.GetDateTime() : (DateTime?)null,
-                        fields.ContainsKey("blocks"));
+                        fields.TryGetValue("blocks", out var blocks) && blocks.ValueKind == JsonValueKind.Array && blocks.GetArrayLength() > 0);
                 }).ToList();
             }
         }
@@ -313,7 +313,7 @@ namespace Piranha.Acceptance.Dsl
         /// <param name="title">The post title.</param>
         /// <param name="slug">The post slug.</param>
         /// <param name="published">The published date.</param>
-        /// <param name="hasBlocks">Whether the entry carries a blocks property.</param>
+        /// <param name="hasBlocks">Whether the entry carries any block content (an empty blocks list is none).</param>
         public ListedPost(string title, string slug, DateTime? published, bool hasBlocks)
         {
             Title = title;
@@ -331,7 +331,7 @@ namespace Piranha.Acceptance.Dsl
         /// <summary>Gets the published date.</summary>
         public DateTime? Published { get; }
 
-        /// <summary>Gets whether the entry carries a blocks property.</summary>
+        /// <summary>Gets whether the entry carries any block content.</summary>
         public bool HasBlocks { get; }
     }
 

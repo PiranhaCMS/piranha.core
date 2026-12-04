@@ -18,6 +18,9 @@ namespace Piranha.WebApi;
 [Route("api/post")]
 public class PostApiController : Controller
 {
+    private const int DefaultPageSize = 10;
+    private const int MinimumPageSize = 1;
+
     private readonly IApi _api;
     private readonly IAuthorizationService _auth;
 
@@ -112,5 +115,39 @@ public class PostApiController : Controller
             }
         }
         return Json(await _api.Posts.GetBySlugAsync<PostInfo>(archiveId, slug));
+    }
+
+    /// <summary>
+    /// Gets one page of the published posts of the archive with the
+    /// specified id as post info models, newest first.
+    /// </summary>
+    /// <param name="archiveId">The archive id</param>
+    /// <param name="index">The zero-based page, 0 if omitted</param>
+    /// <param name="pageSize">The page size, 10 if omitted</param>
+    /// <returns>The post info models on the page</returns>
+    [HttpGet]
+    [Route("list/{archiveId:Guid}")]
+    public virtual async Task<IActionResult> GetList(Guid archiveId, int index = 0, int pageSize = DefaultPageSize)
+    {
+        if (!Module.AllowAnonymousAccess)
+        {
+            if (!(await _auth.AuthorizeAsync(User, Permissions.Posts)).Succeeded)
+            {
+                return Unauthorized();
+            }
+        }
+
+        if (index < 0 || pageSize < MinimumPageSize)
+        {
+            return BadRequest();
+        }
+
+        var archive = await _api.Pages.GetByIdAsync<PageInfo>(archiveId);
+        if (archive == null || App.PageTypes.GetById(archive.TypeId)?.IsArchive != true)
+        {
+            return NotFound();
+        }
+
+        return Json(await _api.Posts.GetPublishedAsync<PostInfo>(archiveId, index, pageSize));
     }
 }
