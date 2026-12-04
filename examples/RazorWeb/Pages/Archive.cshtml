@@ -1,4 +1,5 @@
 @page
+@using Piranha.Services
 @model ArchivePage<StandardArchive, Piranha.Models.PostInfo>
 @{
     ViewData["Title"] = !string.IsNullOrEmpty(Model.Data.MetaTitle) ? Model.Data.MetaTitle : Model.Data.Title;
@@ -74,6 +75,9 @@
                                     {
                                         <span>
                                             Published @post.Published.Value.ToShortDateString()
+                                        </span>
+                                        <span>
+                                            @(await WebApp.Api.Posts.GetReadingTimeAsync(post.Id)) min read
                                         </span>
                                     }
                                     @if (post.EnableComments && post.CommentCount > 0)
