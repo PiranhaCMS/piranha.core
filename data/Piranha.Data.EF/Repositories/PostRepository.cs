@@ -64,6 +64,37 @@ internal class PostRepository : IPostRepository
     }
 
     /// <summary>
+    /// Gets one page of the published posts of the specified blog, newest first.
+    /// </summary>
+    /// <param name="blogId">The blog id</param>
+    /// <param name="index">The zero-based page to fetch</param>
+    /// <param name="pageSize">The page size</param>
+    /// <returns>The ids of the posts on the page</returns>
+    public async Task<IEnumerable<Guid>> GetPublished(Guid blogId, int index, int pageSize)
+    {
+        // A page whose offset does not fit an int lies beyond any possible last post
+        var offset = (long)index * pageSize;
+        if (offset > int.MaxValue)
+        {
+            return new List<Guid>();
+        }
+
+        var now = DateTime.Now;
+
+        return await _db.Posts
+            .AsNoTracking()
+            .Where(p => p.BlogId == blogId && p.Published != null && p.Published <= now)
+            .OrderByDescending(p => p.Published)
+            .ThenByDescending(p => p.LastModified)
+            .ThenBy(p => p.Title)
+            .Skip((int)offset)
+            .Take(pageSize)
+            .Select(p => p.Id)
+            .ToListAsync()
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Gets the available post items for the given site.
     /// </summary>
     /// <param name="siteId">The site id</param>

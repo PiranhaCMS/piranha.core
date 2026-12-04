@@ -822,4 +822,172 @@ public class PostTests : BaseTestsAsync
             Assert.Equal("My service value", post.Regions.Body.Value);
         }
     }
+
+    /// <summary>
+    /// Creates an archive of its own holding the given posts and runs the action
+    /// against it, removing the archive and its posts afterwards. Dates are fixed,
+    /// far from the wall clock: day N of 2000 for published posts, 2999 for scheduled.
+    /// </summary>
+    private async Task WithArchive(int published, int drafts, int scheduled, Func<IApi, Guid, Task> action)
+    {
+        using (var api = CreateApi())
+        {
+            var archive = await BlogPage.CreateAsync(api);
+            archive.Id = Guid.NewGuid();
+            archive.SiteId = SITE_ID;
+            archive.Title = "Published listing " + archive.Id;
+            await api.Pages.SaveAsync(archive);
+
+            try
+            {
+                for (var i = 1; i <= published; i++)
+                {
+                    await SavePost(api, archive.Id, "Published " + i.ToString("00"), new DateTime(2000, 1, 1).AddDays(i));
+                }
+                for (var i = 1; i <= drafts; i++)
+                {
+                    await SavePost(api, archive.Id, "Draft " + i.ToString("00"), null);
+                }
+                for (var i = 1; i <= scheduled; i++)
+                {
+                    await SavePost(api, archive.Id, "Scheduled " + i.ToString("00"), new DateTime(2999, 1, 1).AddDays(i));
+                }
+
+                await action(api, archive.Id);
+            }
+            finally
+            {
+                foreach (var post in await api.Posts.GetAllAsync(archive.Id))
+                {
+                    await api.Posts.DeleteAsync(post);
+                }
+                await api.Pages.DeleteAsync(archive.Id);
+            }
+        }
+    }
+
+    private static async Task SavePost(IApi api, Guid archiveId, string title, DateTime? published)
+    {
+        var post = await MyPost.CreateAsync(api);
+        post.BlogId = archiveId;
+        post.Category = new Models.Taxonomy { Title = "Listing" };
+        post.Title = title;
+        post.Published = published;
+        post.Blocks.Add(new Extend.Blocks.TextBlock { Body = "Block of " + title });
+        await api.Posts.SaveAsync(post);
+    }
+
+    [Fact]
+    public async Task GetPublishedPagesNewestFirst()
+    {
+        await WithArchive(25, 0, 0, async (api, archiveId) =>
+        {
+            var page = await api.Posts.GetPublishedAsync<Models.PostInfo>(archiveId, 1, 10);
+
+            // The 11th to 20th newest of 25: Published 15 down to Published 06
+            Assert.Equal(
+                Enumerable.Range(6, 10).Reverse().Select(i => "Published " + i.ToString("00")),
+                page.Select(p => p.Title));
+        });
+    }
+
+    [Fact]
+    public async Task GetPublishedLastPageHoldsTheRemainder()
+    {
+        await WithArchive(25, 0, 0, async (api, archiveId) =>
+        {
+            var page = await api.Posts.GetPublishedAsync<Models.PostInfo>(archiveId, 2, 10);
+
+            Assert.Equal(5, page.Count());
+        });
+    }
+
+    [Fact]
+    public async Task GetPublishedBeyondTheLastPageIsEmpty()
+    {
+        await WithArchive(3, 0, 0, async (api, archiveId) =>
+        {
+            var page = await api.Posts.GetPublishedAsync<Models.PostInfo>(archiveId, 5, 10);
+
+            Assert.NotNull(page);
+            Assert.Empty(page);
+        });
+    }
+
+    [Fact]
+    public async Task GetPublishedLeavesOutDraftsAndTheyTakeNoSlot()
+    {
+        await WithArchive(3, 2, 0, async (api, archiveId) =>
+        {
+            // A page as long as the published posts is filled by them alone
+            var page = await api.Posts.GetPublishedAsync<Models.PostInfo>(archiveId, 0, 3);
+
+            Assert.Equal(3, page.Count());
+            Assert.All(page, p => Assert.StartsWith("Published", p.Title));
+        });
+    }
+
+    [Fact]
+    public async Task GetPublishedLeavesOutScheduledPosts()
+    {
+        await WithArchive(2, 0, 2, async (api, archiveId) =>
+        {
+            var page = await api.Posts.GetPublishedAsync<Models.PostInfo>(archiveId, 0, 10);
+
+            Assert.Equal(2, page.Count());
+            Assert.All(page, p => Assert.StartsWith("Published", p.Title));
+        });
+    }
+
+    [Fact]
+    public async Task GetPublishedOfArchiveWithOnlyDraftsIsEmpty()
+    {
+        await WithArchive(0, 2, 0, async (api, archiveId) =>
+        {
+            var page = await api.Posts.GetPublishedAsync<Models.PostInfo>(archiveId, 0, 10);
+
+            Assert.NotNull(page);
+            Assert.Empty(page);
+        });
+    }
+
+    [Fact]
+    public async Task GetPublishedWithAnOverflowingPageOffsetIsEmpty()
+    {
+        await WithArchive(3, 0, 0, async (api, archiveId) =>
+        {
+            // index * pageSize does not fit an int: the page lies far beyond the last post
+            var page = await api.Posts.GetPublishedAsync<Models.PostInfo>(archiveId, int.MaxValue, 10);
+
+            Assert.NotNull(page);
+            Assert.Empty(page);
+        });
+    }
+
+    [Fact]
+    public async Task GetPublishedOfUnknownArchiveIsEmpty()
+    {
+        using (var api = CreateApi())
+        {
+            var page = await api.Posts.GetPublishedAsync<Models.PostInfo>(Guid.NewGuid(), 0, 10);
+
+            Assert.NotNull(page);
+            Assert.Empty(page);
+        }
+    }
+
+    [Fact]
+    public async Task GetPublishedReturnsPostInfoWithSummaryData()
+    {
+        await WithArchive(1, 0, 0, async (api, archiveId) =>
+        {
+            var page = await api.Posts.GetPublishedAsync<Models.PostInfo>(archiveId, 0, 10);
+
+            var entry = Assert.Single(page);
+            Assert.IsType<Models.PostInfo>(entry);
+            Assert.Equal("Published 01", entry.Title);
+            Assert.False(string.IsNullOrEmpty(entry.Slug));
+            Assert.Equal(new DateTime(2000, 1, 2), entry.Published);
+        });
+    }
 }

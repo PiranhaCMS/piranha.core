@@ -24,6 +24,17 @@ public interface IPostRepository
     Task<IEnumerable<Guid>> GetAll(Guid blogId, int? index = null, int? pageSize = null);
 
     /// <summary>
+    /// Gets one page of the published posts of the specified blog, newest first.
+    /// A post is published when it has a published date that is not in the future,
+    /// so drafts and scheduled posts never take up space in a page.
+    /// </summary>
+    /// <param name="blogId">The blog id</param>
+    /// <param name="index">The zero-based page to fetch</param>
+    /// <param name="pageSize">The page size</param>
+    /// <returns>The ids of the posts on the page</returns>
+    Task<IEnumerable<Guid>> GetPublished(Guid blogId, int index, int pageSize);
+
+    /// <summary>
     /// Gets the available posts for the specified site.
     /// </summary>
     /// <param name="siteId">The site id</param>

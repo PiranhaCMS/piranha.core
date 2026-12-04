@@ -39,6 +39,17 @@ public interface IPostService
     Task<IEnumerable<T>> GetAllAsync<T>(Guid blogId, int? index = null, int? pageSize = null) where T : PostBase;
 
     /// <summary>
+    /// Gets one page of the published posts of the specified blog, newest first.
+    /// A post is published when it has a published date that is not in the future.
+    /// </summary>
+    /// <param name="blogId">The blog id</param>
+    /// <param name="index">The zero-based page to fetch</param>
+    /// <param name="pageSize">The page size</param>
+    /// <typeparam name="T">The model type</typeparam>
+    /// <returns>The posts on the page</returns>
+    Task<IEnumerable<T>> GetPublishedAsync<T>(Guid blogId, int index, int pageSize) where T : PostBase;
+
+    /// <summary>
     /// Gets the available posts for the specified blog.
     /// </summary>
     /// <param name="siteId">The optional site id</param>
