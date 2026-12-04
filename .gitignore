@@ -266,6 +266,8 @@ _Pvt_Extensions
 # Rider generated files
 .idea
 
+.aura-sense/
+
 # AURA / AI agent runtime directories
 !.aura/
 .aura/*
@@ -301,4 +303,3 @@ _Pvt_Extensions
 .github/copilot/settings.local.json
 .github/copilot/hooks/
 # End AURA / AI agent runtime directories
-.aura-sense/
