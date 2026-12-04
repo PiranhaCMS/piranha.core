@@ -29,6 +29,9 @@
                 <span>
                     Published @Model.Data.Published.Value.ToShortDateString()
                 </span>
+                <span>
+                    @Piranha.Models.ReadingTime.Calculate(Model.Data) min read
+                </span>
             }
             @if (Model.Data.EnableComments && Model.Data.CommentCount > 0)
             {
