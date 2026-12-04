@@ -99,7 +99,11 @@ namespace Piranha.Acceptance.Drivers
         {
             if (_host != null && action == CreateArchiveAction)
             {
-                var id = _host.CreateArchive((string)parameters["title"], Optional<string>(parameters, "slug"));
+                var id = _host.CreateArchive(
+                    (string)parameters["title"],
+                    Optional<string>(parameters, "slug"),
+                    !parameters.TryGetValue("published", out var pub) || (bool)pub,
+                    Optional<string>(parameters, "permission"));
                 return new Result(true, new Dictionary<string, object>
                 {
                     ["archiveId"] = id,

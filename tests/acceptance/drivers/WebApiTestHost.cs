@@ -21,6 +21,7 @@ using Piranha.AspNetCore.Http;
 using Piranha.Data.EF.SQLite;
 using Piranha.Extend.Blocks;
 using Piranha.Models;
+using Piranha.Security;
 using Piranha.WebApi;
 
 namespace Piranha.Acceptance.Drivers
@@ -115,6 +116,7 @@ namespace Piranha.Acceptance.Drivers
                         services.AddPiranhaEF<SQLiteDb>(db => db.UseSqlite("Filename=" + DatabaseFile));
                         services.AddPiranha();
                         services.AddMemoryCache();
+                        services.AddAuthorization(o => o.AddPolicy(MembersPermission, p => p.RequireClaim(MembersPermission)));
                         services.AddPiranhaApi(o => o.AllowAnonymousAccess = allowAnonymousAccess);
                         services.AddAuthentication(CallerAuthHandler.Scheme)
                             .AddScheme<AuthenticationSchemeOptions, CallerAuthHandler>(CallerAuthHandler.Scheme, null);
@@ -164,8 +166,10 @@ namespace Piranha.Acceptance.Drivers
         /// </summary>
         /// <param name="title">The archive title.</param>
         /// <param name="slug">The archive slug; null lets Piranha derive it from the title. The database is shared by every host of the process, so use a unique slug.</param>
+        /// <param name="published">Whether the archive is published; false leaves it a draft.</param>
+        /// <param name="permission">A public permission the archive requires, or null for none.</param>
         /// <returns>The archive id.</returns>
-        public Guid CreateArchive(string title, string slug = null)
+        public Guid CreateArchive(string title, string slug = null, bool published = true, string permission = null)
         {
             using (var scope = _server.Services.CreateScope())
             {
@@ -176,7 +180,11 @@ namespace Piranha.Acceptance.Drivers
                 page.SiteId = site.Id;
                 page.Title = title;
                 page.Slug = slug;
-                page.Published = FarPast;
+                page.Published = published ? FarPast : (DateTime?)null;
+                if (permission != null)
+                {
+                    page.Permissions.Add(permission);
+                }
                 api.Pages.SaveAsync(page).GetAwaiter().GetResult();
                 return page.Id;
             }
@@ -270,6 +278,7 @@ namespace Piranha.Acceptance.Drivers
                 {
                     var api = scope.ServiceProvider.GetRequiredService<IApi>();
                     App.Init(api);
+                    App.Permissions["Acceptance"].Add(new PermissionItem { Name = MembersPermission, Title = "Acceptance members" });
                     new ContentTypeBuilder(api)
                         .AddType(typeof(AcceptanceArchive))
                         .AddType(typeof(AcceptancePost))
@@ -288,6 +297,9 @@ namespace Piranha.Acceptance.Drivers
                 _initialized = true;
             }
         }
+
+        /// <summary>A public permission that no caller holds, for archives that are restricted.</summary>
+        public const string MembersPermission = "AcceptanceMembers";
 
         private sealed class Caller
         {

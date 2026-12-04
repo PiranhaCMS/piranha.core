@@ -131,6 +131,30 @@ namespace Piranha.Acceptance.Features
             Assert.True(answer.RoutedAsPost, "The request was not routed to the post named rss: " + answer.Body);
         }
 
+        // AC-001
+        // aura-scenario: Scenario: An unpublished archive's feed is not served, not even as a draft preview
+        [Fact]
+        public void FeedRequest_UnpublishedArchiveAsDraft_IsNotServed()
+        {
+            var feed = _dsl.UnpublishedArchiveFeedAsDraft();
+
+            Assert.NotEqual(200, feed.Status);
+            Assert.DoesNotContain(feed.Archive.Title, feed.Body);
+            Assert.False(feed.IsRss2, "The unpublished archive was served as a feed");
+        }
+
+        // AC-001
+        // aura-scenario: Scenario: A feed of an archive that requires a permission is not served to an anonymous caller
+        [Fact]
+        public void FeedRequest_ArchiveRequiringPermissionRequestedAnonymously_IsNotServed()
+        {
+            var feed = _dsl.PermissionRestrictedArchiveFeed();
+
+            Assert.NotEqual(200, feed.Status);
+            Assert.DoesNotContain(feed.Archive.Title, feed.Body);
+            Assert.False(feed.IsRss2, "The restricted archive was served as a feed");
+        }
+
         // AC-006
         // aura-scenario: Scenario: The RazorWeb archive page advertises the feed
         [Fact]

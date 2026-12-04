@@ -244,6 +244,53 @@ namespace Piranha.Acceptance.Dsl
             }
         }
 
+        /// <summary>Seeds an archive that is not published, with a published post, and requests its /rss address as a draft preview.</summary>
+        /// <returns>What the address answered, with the seeded archive.</returns>
+        // AC-001
+        public FeedOutcome UnpublishedArchiveFeedAsDraft()
+        {
+            return RestrictedArchiveFeed(published: false, permission: null, query: "?draft=true");
+        }
+
+        /// <summary>Seeds a published archive that requires a permission, with a published post, and requests its /rss address anonymously.</summary>
+        /// <returns>What the address answered, with the seeded archive.</returns>
+        // AC-001
+        public FeedOutcome PermissionRestrictedArchiveFeed()
+        {
+            return RestrictedArchiveFeed(published: true, permission: WebApiTestHost.MembersPermission, query: "");
+        }
+
+        private FeedOutcome RestrictedArchiveFeed(bool published, string permission, string query)
+        {
+            using (var host = HttpDriver.InProcess(siteRouting: true))
+            {
+                var parameters = new Dictionary<string, object>
+                {
+                    ["title"] = "Archive " + Guid.NewGuid().ToString("N"),
+                    ["slug"] = "restricted-" + Guid.NewGuid().ToString("N"),
+                    ["published"] = published,
+                    ["permission"] = permission
+                };
+                var created = host.Exec(HttpDriver.CreateArchiveAction, parameters).Observation;
+                var archiveId = (Guid)created["archiveId"];
+                var permalink = (string)created["archivePermalink"];
+                host.Exec(
+                    HttpDriver.CreatePostAction,
+                    new Dictionary<string, object>
+                    {
+                        ["archiveId"] = archiveId,
+                        ["title"] = "Restricted post " + Guid.NewGuid().ToString("N"),
+                        ["published"] = new DateTime(2021, 1, 1, 12, 0, 0)
+                    });
+                var seeded = new SeededArchive(archiveId, (string)parameters["title"], permalink, new List<(string Title, DateTime Date)>());
+                var result = host.Fetch(permalink + "/rss" + query);
+                var status = (int)result.Observation[HttpDriver.StatusKey];
+                var body = result.Observation.TryGetValue(HttpDriver.BodyKey, out var b) ? (string)b : string.Empty;
+                var contentType = result.Observation.TryGetValue(HttpDriver.ContentTypeKey, out var c) ? (string)c : null;
+                return new FeedOutcome(status, contentType, ParseXml(body), WebApiTestHost.DefaultBaseAddress + permalink, seeded, body);
+            }
+        }
+
         private static RoutedOutcome Request(HttpDriver host, string target, Guid archiveId, Guid? postId)
         {
             var result = host.Fetch(target);
@@ -641,14 +688,19 @@ namespace Piranha.Acceptance.Dsl
         /// <param name="document">The body parsed as XML, or null when it is not XML.</param>
         /// <param name="archiveUrl">The absolute address of the archive.</param>
         /// <param name="archive">The archive that was seeded.</param>
-        public FeedOutcome(int status, string contentType, XDocument document, string archiveUrl, SeededArchive archive)
+        /// <param name="body">The raw response body, or null.</param>
+        public FeedOutcome(int status, string contentType, XDocument document, string archiveUrl, SeededArchive archive, string body = null)
         {
+            Body = body ?? string.Empty;
             Status = status;
             ContentType = contentType;
             Document = document;
             ArchiveUrl = archiveUrl;
             Archive = archive;
         }
+
+        /// <summary>Gets the raw response body.</summary>
+        public string Body { get; }
 
         /// <summary>Gets the HTTP status.</summary>
         public int Status { get; }
