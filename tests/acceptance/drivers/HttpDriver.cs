@@ -17,6 +17,9 @@ namespace Piranha.Acceptance.Drivers
         /// <summary>Observation key holding the response body.</summary>
         public const string BodyKey = "body";
 
+        /// <summary>Observation key holding the response media type, e.g. application/rss+xml (absent when the response names none).</summary>
+        public const string ContentTypeKey = "contentType";
+
         private static readonly HttpClient Client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
 
         /// <summary>Action seeding an archive page in the in-process host (parameters: title, optional slug; observes archiveId, archiveSlug, archivePermalink).</summary>
@@ -63,16 +66,20 @@ namespace Piranha.Acceptance.Drivers
 
         /// <summary>Gets a page of the site.</summary>
         /// <param name="target">The site-relative path, e.g. /blog.</param>
-        /// <returns>The observation: status and body.</returns>
+        /// <returns>The observation: status, body and, when the response names one, the media type.</returns>
         public Result Fetch(string target)
         {
             try
             {
                 var response = _client.GetAsync(_baseUrl + target).GetAwaiter().GetResult();
                 var body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-                return new Result(
-                    response.IsSuccessStatusCode,
-                    new Dictionary<string, object> { [StatusKey] = (int)response.StatusCode, [BodyKey] = body });
+                var observation = new Dictionary<string, object> { [StatusKey] = (int)response.StatusCode, [BodyKey] = body };
+                var mediaType = response.Content.Headers.ContentType?.MediaType;
+                if (mediaType != null)
+                {
+                    observation[ContentTypeKey] = mediaType;
+                }
+                return new Result(response.IsSuccessStatusCode, observation);
             }
             catch (HttpRequestException ex)
             {

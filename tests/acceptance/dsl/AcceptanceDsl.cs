@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
 using Piranha.Acceptance.Drivers;
 
 namespace Piranha.Acceptance.Dsl
@@ -172,29 +174,111 @@ namespace Piranha.Acceptance.Dsl
             }
         }
 
+        /// <summary>
+        /// Seeds an archive as described, served at the given address, then requests its feed at <c>&lt;archive-url&gt;/rss</c>.
+        /// </summary>
+        /// <param name="archive">The archive to seed.</param>
+        /// <param name="baseAddress">The scheme and host the site is served at, e.g. https://example.org.</param>
+        /// <returns>What the feed address answered, with the archive it belongs to.</returns>
+        // AC-001
+        // AC-005
+        // AC-007
+        public FeedOutcome ArchiveFeed(ArchiveSpec archive, string baseAddress = WebApiTestHost.DefaultBaseAddress)
+        {
+            using (var host = HttpDriver.InProcess(siteRouting: true, baseAddress: baseAddress))
+            {
+                var seeded = SeedArchive(host, archive, "feed-" + Guid.NewGuid().ToString("N"));
+                var result = host.Fetch(seeded.Permalink + "/rss");
+                var status = (int)result.Observation[HttpDriver.StatusKey];
+                var body = result.Observation.TryGetValue(HttpDriver.BodyKey, out var b) ? (string)b : string.Empty;
+                var contentType = result.Observation.TryGetValue(HttpDriver.ContentTypeKey, out var c) ? (string)c : null;
+                return new FeedOutcome(status, contentType, ParseXml(body), baseAddress.TrimEnd('/') + seeded.Permalink, seeded);
+            }
+        }
+
+        /// <summary>Seeds an archive as described and reads the items of its feed.</summary>
+        /// <param name="archive">The archive to seed.</param>
+        /// <returns>The status and the feed items, with the titles of the seeded published posts, newest first.</returns>
+        // AC-002
+        // AC-003
+        // AC-004
+        public FeedItemsOutcome ArchiveFeedItems(ArchiveSpec archive)
+        {
+            var feed = ArchiveFeed(archive);
+            return new FeedItemsOutcome(feed.Status, feed.Items, feed.Archive, feed.ArchiveUrl);
+        }
+
+        /// <summary>Opens the RazorWeb blog archive page and reads the address of the RSS feed its head advertises.</summary>
+        /// <returns>The href of the head link of type application/rss+xml, or null when the head has none.</returns>
+        // AC-006
+        public string ArchiveAdvertisesFeed()
+        {
+            var head = Regex.Match(Page("/blog"), "<head\\b.*?</head>", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+            foreach (Match link in Regex.Matches(head.Value, "<link\\b[^>]*>", RegexOptions.IgnoreCase))
+            {
+                if (Regex.IsMatch(link.Value, "type\\s*=\\s*[\"']application/rss\\+xml[\"']", RegexOptions.IgnoreCase))
+                {
+                    var href = Regex.Match(link.Value, "href\\s*=\\s*[\"']([^\"']*)[\"']", RegexOptions.IgnoreCase);
+                    return href.Success ? href.Groups[1].Value : string.Empty;
+                }
+            }
+            return null;
+        }
+
+        private static XDocument ParseXml(string body)
+        {
+            try
+            {
+                return XDocument.Parse(body);
+            }
+            catch (XmlException)
+            {
+                return null;
+            }
+        }
+
         private static IReadOnlyList<string> Seed(HttpDriver host, ArchiveSpec archive, out Guid archiveId)
         {
-            archiveId = (Guid)host.Exec(
-                HttpDriver.CreateArchiveAction,
-                new Dictionary<string, object> { ["title"] = "Archive " + Guid.NewGuid().ToString("N") })
-                .Observation["archiveId"];
-            var first = new DateTime(2020, 1, 1);
+            var seeded = SeedArchive(host, archive, null);
+            archiveId = seeded.Id;
+            return seeded.PublishedNewestFirst;
+        }
+
+        private static SeededArchive SeedArchive(HttpDriver host, ArchiveSpec archive, string slug)
+        {
+            var title = "Archive " + Guid.NewGuid().ToString("N");
+            var parameters = new Dictionary<string, object> { ["title"] = title };
+            if (slug != null)
+            {
+                parameters["slug"] = slug;
+            }
+            var created = host.Exec(HttpDriver.CreateArchiveAction, parameters).Observation;
+            var archiveId = (Guid)created["archiveId"];
+            var first = new DateTime(2020, 1, 1, 12, 0, 0);
             var published = new List<(string Title, DateTime Date)>();
             for (var i = 1; i <= archive.Published; i++)
             {
-                var title = "Published post " + i.ToString("00");
+                var postTitle = "Published post " + i.ToString("00");
                 var date = first.AddDays(i);
-                CreatePost(host, archiveId, title, date, archive.WithBlocks);
-                published.Add((title, date));
+                CreatePost(host, archiveId, postTitle, date, archive);
+                published.Add((postTitle, date));
             }
             for (var i = 1; i <= archive.Drafts; i++)
             {
-                CreatePost(host, archiveId, "Draft post " + i.ToString("00"), null, archive.WithBlocks);
+                CreatePost(host, archiveId, "Draft post " + i.ToString("00"), null, archive);
             }
-            return published.OrderByDescending(p => p.Date).Select(p => p.Title).ToList();
+            for (var i = 1; i <= archive.FutureDated; i++)
+            {
+                CreatePost(host, archiveId, "Future post " + i.ToString("00"), WebApiTestHost.FarFuture.AddDays(i), archive);
+            }
+            return new SeededArchive(
+                archiveId,
+                title,
+                (string)created["archivePermalink"],
+                published.OrderByDescending(p => p.Date).Select(p => (p.Title, p.Date)).ToList());
         }
 
-        private static void CreatePost(HttpDriver host, Guid archiveId, string title, DateTime? published, bool withBlocks)
+        private static void CreatePost(HttpDriver host, Guid archiveId, string title, DateTime? published, ArchiveSpec archive)
         {
             host.Exec(
                 HttpDriver.CreatePostAction,
@@ -203,7 +287,9 @@ namespace Piranha.Acceptance.Dsl
                     ["archiveId"] = archiveId,
                     ["title"] = title,
                     ["published"] = published,
-                    ["blockText"] = withBlocks ? "Some text in a content block" : null
+                    ["blockText"] = archive.WithBlocks ? "Some text in a content block" : null,
+                    ["excerpt"] = archive.Excerpt,
+                    ["category"] = archive.Category
                 });
         }
 
@@ -289,11 +375,23 @@ namespace Piranha.Acceptance.Dsl
         /// <param name="published">How many published posts it holds.</param>
         /// <param name="drafts">How many draft posts it holds.</param>
         /// <param name="withBlocks">Whether every post carries a content block.</param>
-        public ArchiveSpec(int published, int drafts = 0, bool withBlocks = false)
+        /// <param name="futureDated">How many posts it holds that are published with a date still to come.</param>
+        /// <param name="excerpt">The excerpt every post carries, or null for none.</param>
+        /// <param name="category">The category every post is filed under, or null for the default.</param>
+        public ArchiveSpec(
+            int published,
+            int drafts = 0,
+            bool withBlocks = false,
+            int futureDated = 0,
+            string excerpt = null,
+            string category = null)
         {
             Published = published;
             Drafts = drafts;
             WithBlocks = withBlocks;
+            FutureDated = futureDated;
+            Excerpt = excerpt;
+            Category = category;
         }
 
         /// <summary>Gets the number of published posts.</summary>
@@ -304,6 +402,15 @@ namespace Piranha.Acceptance.Dsl
 
         /// <summary>Gets whether the posts carry content blocks.</summary>
         public bool WithBlocks { get; }
+
+        /// <summary>Gets the number of posts dated in the future.</summary>
+        public int FutureDated { get; }
+
+        /// <summary>Gets the excerpt every post carries, or null for none.</summary>
+        public string Excerpt { get; }
+
+        /// <summary>Gets the category every post is filed under, or null for the default.</summary>
+        public string Category { get; }
     }
 
     /// <summary>One entry of a post list response.</summary>
@@ -357,5 +464,184 @@ namespace Piranha.Acceptance.Dsl
 
         /// <summary>Gets the titles of the seeded published posts, newest first.</summary>
         public IReadOnlyList<string> PublishedNewestFirst { get; }
+    }
+
+    /// <summary>An archive the feed scenarios seeded.</summary>
+    public sealed class SeededArchive
+    {
+        /// <summary>Creates a seeded archive.</summary>
+        /// <param name="id">The archive id.</param>
+        /// <param name="title">The archive title.</param>
+        /// <param name="permalink">The site-relative address of the archive, e.g. /feed-abc.</param>
+        /// <param name="published">The seeded published posts (title and date), newest first.</param>
+        public SeededArchive(Guid id, string title, string permalink, IReadOnlyList<(string Title, DateTime Date)> published)
+        {
+            Id = id;
+            Title = title;
+            Permalink = permalink;
+            Published = published;
+        }
+
+        /// <summary>Gets the archive id.</summary>
+        public Guid Id { get; }
+
+        /// <summary>Gets the archive title.</summary>
+        public string Title { get; }
+
+        /// <summary>Gets the site-relative address of the archive.</summary>
+        public string Permalink { get; }
+
+        /// <summary>Gets the seeded published posts (title and date), newest first.</summary>
+        public IReadOnlyList<(string Title, DateTime Date)> Published { get; }
+
+        /// <summary>Gets the titles of the seeded published posts, newest first.</summary>
+        public IReadOnlyList<string> PublishedNewestFirst => Published.Select(p => p.Title).ToList();
+
+        /// <summary>Gets the site-relative address a post of this archive is expected at, derived from its title (e.g. /feed-abc/published-post-01).</summary>
+        /// <param name="postTitle">The title of a seeded post.</param>
+        /// <returns>The site-relative permalink.</returns>
+        public string PostPermalink(string postTitle) => Permalink + "/" + postTitle.ToLowerInvariant().Replace(' ', '-');
+    }
+
+    /// <summary>One item of an RSS feed.</summary>
+    public sealed class FeedItem
+    {
+        /// <summary>Creates a feed item.</summary>
+        /// <param name="title">The item title.</param>
+        /// <param name="link">The item link.</param>
+        /// <param name="description">The item description.</param>
+        /// <param name="published">The item publish date, or null when absent or unreadable.</param>
+        /// <param name="category">The item category.</param>
+        public FeedItem(string title, string link, string description, DateTimeOffset? published, string category)
+        {
+            Title = title;
+            Link = link;
+            Description = description;
+            Published = published;
+            Category = category;
+        }
+
+        /// <summary>Gets the item title.</summary>
+        public string Title { get; }
+
+        /// <summary>Gets the item link.</summary>
+        public string Link { get; }
+
+        /// <summary>Gets the item description.</summary>
+        public string Description { get; }
+
+        /// <summary>Gets the item publish date.</summary>
+        public DateTimeOffset? Published { get; }
+
+        /// <summary>Gets the item category.</summary>
+        public string Category { get; }
+    }
+
+    /// <summary>What an archive's feed address answered.</summary>
+    public sealed class FeedOutcome
+    {
+        /// <summary>Creates an outcome.</summary>
+        /// <param name="status">The HTTP status.</param>
+        /// <param name="contentType">The response media type, or null.</param>
+        /// <param name="document">The body parsed as XML, or null when it is not XML.</param>
+        /// <param name="archiveUrl">The absolute address of the archive.</param>
+        /// <param name="archive">The archive that was seeded.</param>
+        public FeedOutcome(int status, string contentType, XDocument document, string archiveUrl, SeededArchive archive)
+        {
+            Status = status;
+            ContentType = contentType;
+            Document = document;
+            ArchiveUrl = archiveUrl;
+            Archive = archive;
+        }
+
+        /// <summary>Gets the HTTP status.</summary>
+        public int Status { get; }
+
+        /// <summary>Gets the response media type, or null.</summary>
+        public string ContentType { get; }
+
+        /// <summary>Gets the body parsed as XML, or null when it is not XML.</summary>
+        public XDocument Document { get; }
+
+        /// <summary>Gets the absolute address of the archive the feed belongs to.</summary>
+        public string ArchiveUrl { get; }
+
+        /// <summary>Gets the archive that was seeded.</summary>
+        public SeededArchive Archive { get; }
+
+        /// <summary>Gets whether the document is an RSS 2.0 document (an rss root, version 2.0, holding a channel).</summary>
+        public bool IsRss2 =>
+            Document?.Root != null &&
+            Document.Root.Name.LocalName == "rss" &&
+            (string)Document.Root.Attribute("version") == "2.0" &&
+            Channel != null;
+
+        /// <summary>Gets the channel element, or null.</summary>
+        public XElement Channel => Document?.Root?.Element("channel");
+
+        /// <summary>Gets the channel title, or null.</summary>
+        public string ChannelTitle => (string)Channel?.Element("title");
+
+        /// <summary>Gets the channel link, or null.</summary>
+        public string ChannelLink => (string)Channel?.Element("link");
+
+        /// <summary>Gets the items of the feed in document order.</summary>
+        public IReadOnlyList<FeedItem> Items =>
+            Channel == null
+                ? new FeedItem[0]
+                : Channel.Elements("item").Select(i => new FeedItem(
+                    (string)i.Element("title"),
+                    (string)i.Element("link"),
+                    (string)i.Element("description"),
+                    DateTimeOffset.TryParse((string)i.Element("pubDate"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) ? d : (DateTimeOffset?)null,
+                    (string)i.Element("category"))).ToList();
+
+        /// <summary>Gets every link the feed holds: the channel link, the item links and any link element's href.</summary>
+        public IReadOnlyList<string> AllLinks =>
+            Document == null
+                ? new string[0]
+                : Document.Descendants()
+                    .Where(e => e.Name.LocalName == "link")
+                    .Select(e => (string)e.Attribute("href") ?? e.Value)
+                    .ToList();
+    }
+
+    /// <summary>The items an archive's feed listed.</summary>
+    public sealed class FeedItemsOutcome
+    {
+        /// <summary>Creates an outcome.</summary>
+        /// <param name="status">The HTTP status.</param>
+        /// <param name="items">The items listed, in feed order.</param>
+        /// <param name="archive">The archive that was seeded.</param>
+        /// <param name="archiveUrl">The absolute address of the archive.</param>
+        public FeedItemsOutcome(int status, IReadOnlyList<FeedItem> items, SeededArchive archive, string archiveUrl)
+        {
+            ArchiveUrl = archiveUrl;
+            Status = status;
+            Items = items;
+            Archive = archive;
+        }
+
+        /// <summary>Gets the HTTP status.</summary>
+        public int Status { get; }
+
+        /// <summary>Gets the items listed, in feed order.</summary>
+        public IReadOnlyList<FeedItem> Items { get; }
+
+        /// <summary>Gets the archive that was seeded.</summary>
+        public SeededArchive Archive { get; }
+
+        /// <summary>Gets the absolute address of the archive.</summary>
+        public string ArchiveUrl { get; }
+
+        /// <summary>Gets the titles of the seeded published posts, newest first.</summary>
+        public IReadOnlyList<string> PublishedNewestFirst => Archive.PublishedNewestFirst;
+
+        /// <summary>Gets the absolute address a seeded post is expected at.</summary>
+        /// <param name="postTitle">The title of a seeded post.</param>
+        /// <returns>The absolute permalink.</returns>
+        public string PostUrl(string postTitle) =>
+            ArchiveUrl.Substring(0, ArchiveUrl.Length - Archive.Permalink.Length) + Archive.PostPermalink(postTitle);
     }
 }
