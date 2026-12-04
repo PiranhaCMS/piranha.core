@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Piranha.Acceptance.Drivers;
 
@@ -96,6 +97,132 @@ namespace Piranha.Acceptance.Dsl
             }).ToList();
         }
 
+        /// <summary>
+        /// Seeds an archive as described, then asks the post list endpoint for one page of it.
+        /// Paging values left out are not sent, so the endpoint's defaults apply.
+        /// </summary>
+        /// <param name="archive">The archive to seed.</param>
+        /// <param name="index">The zero-based page, or null to leave it out.</param>
+        /// <param name="pageSize">The page length, or null to leave it out.</param>
+        /// <returns>What the endpoint answered, with the titles of the seeded published posts, newest first.</returns>
+        // AC-001
+        // AC-002
+        // AC-005
+        public PostListOutcome PostListPage(ArchiveSpec archive, int? index = null, int? pageSize = null)
+        {
+            using (var host = HttpDriver.InProcess())
+            {
+                var published = Seed(host, archive, out var archiveId);
+                var query = new List<string>();
+                if (index.HasValue)
+                {
+                    query.Add("index=" + index.Value);
+                }
+                if (pageSize.HasValue)
+                {
+                    query.Add("pageSize=" + pageSize.Value);
+                }
+                var path = "/api/post/list/" + archiveId + (query.Count > 0 ? "?" + string.Join("&", query) : string.Empty);
+                var result = host.Fetch(path);
+                var status = (int)result.Observation[HttpDriver.StatusKey];
+                var body = result.Observation.TryGetValue(HttpDriver.BodyKey, out var b) ? (string)b : string.Empty;
+                return new PostListOutcome(status, status == 200 ? ParseEntries(body) : new ListedPost[0], published);
+            }
+        }
+
+        /// <summary>
+        /// Seeds an archive holding one published post with content blocks, lists it,
+        /// and reads the fields of the single entry returned.
+        /// </summary>
+        /// <returns>The status and the one listed entry (null when none was listed).</returns>
+        // AC-003
+        public (int Status, ListedPost Entry) PostListEntryFields()
+        {
+            var outcome = PostListPage(new ArchiveSpec(published: 1, drafts: 0, withBlocks: true));
+            return (outcome.Status, outcome.Posts.FirstOrDefault());
+        }
+
+        /// <summary>The status the post list endpoint answers for an archive id that no archive has.</summary>
+        /// <returns>The HTTP status code.</returns>
+        // AC-004
+        public int PostListStatusForUnknownArchive()
+        {
+            using (var host = HttpDriver.InProcess())
+            {
+                return (int)host.Fetch("/api/post/list/" + Guid.NewGuid()).Observation[HttpDriver.StatusKey];
+            }
+        }
+
+        /// <summary>
+        /// The status the post list endpoint answers an existing archive for a caller, under the given access configuration.
+        /// </summary>
+        /// <param name="anonymousAllowed">Whether the Web API allows anonymous access.</param>
+        /// <param name="callerHasPermission">Whether the caller holds the post API permission.</param>
+        /// <returns>The status and the number of entries listed.</returns>
+        // AC-006
+        public (int Status, int Listed) PostListStatusForCaller(bool anonymousAllowed, bool callerHasPermission)
+        {
+            using (var host = HttpDriver.InProcess(anonymousAllowed, callerHasPermission))
+            {
+                Seed(host, new ArchiveSpec(published: 2, drafts: 0), out var archiveId);
+                var result = host.Fetch("/api/post/list/" + archiveId);
+                var status = (int)result.Observation[HttpDriver.StatusKey];
+                var listed = status == 200 ? ParseEntries((string)result.Observation[HttpDriver.BodyKey]).Count : 0;
+                return (status, listed);
+            }
+        }
+
+        private static IReadOnlyList<string> Seed(HttpDriver host, ArchiveSpec archive, out Guid archiveId)
+        {
+            archiveId = (Guid)host.Exec(
+                HttpDriver.CreateArchiveAction,
+                new Dictionary<string, object> { ["title"] = "Archive " + Guid.NewGuid().ToString("N") })
+                .Observation["archiveId"];
+            var first = new DateTime(2020, 1, 1);
+            var published = new List<(string Title, DateTime Date)>();
+            for (var i = 1; i <= archive.Published; i++)
+            {
+                var title = "Published post " + i.ToString("00");
+                var date = first.AddDays(i);
+                CreatePost(host, archiveId, title, date, archive.WithBlocks);
+                published.Add((title, date));
+            }
+            for (var i = 1; i <= archive.Drafts; i++)
+            {
+                CreatePost(host, archiveId, "Draft post " + i.ToString("00"), null, archive.WithBlocks);
+            }
+            return published.OrderByDescending(p => p.Date).Select(p => p.Title).ToList();
+        }
+
+        private static void CreatePost(HttpDriver host, Guid archiveId, string title, DateTime? published, bool withBlocks)
+        {
+            host.Exec(
+                HttpDriver.CreatePostAction,
+                new Dictionary<string, object>
+                {
+                    ["archiveId"] = archiveId,
+                    ["title"] = title,
+                    ["published"] = published,
+                    ["blockText"] = withBlocks ? "Some text in a content block" : null
+                });
+        }
+
+        private static IReadOnlyList<ListedPost> ParseEntries(string json)
+        {
+            using (var doc = JsonDocument.Parse(json))
+            {
+                return doc.RootElement.EnumerateArray().Select(e =>
+                {
+                    var fields = e.EnumerateObject().ToDictionary(p => p.Name.ToLowerInvariant(), p => p.Value);
+                    return new ListedPost(
+                        fields.TryGetValue("title", out var t) ? t.GetString() : null,
+                        fields.TryGetValue("slug", out var s) ? s.GetString() : null,
+                        fields.TryGetValue("published", out var d) && d.ValueKind == JsonValueKind.String ? d.GetDateTime() : (DateTime?)null,
+                        fields.ContainsKey("blocks"));
+                }).ToList();
+            }
+        }
+
         private int ExpectedMinutesOf(string pageHtml)
         {
             var main = Regex.Match(pageHtml, "<main>(.*?)</main>", RegexOptions.Singleline);
@@ -153,5 +280,82 @@ namespace Piranha.Acceptance.Dsl
             "<div class=\"intro\">" +
             string.Join(" ", Enumerable.Repeat("<p class=\"lead\" id=\"p\"><b>word</b></p>", count)) +
             "</div>";
+    }
+
+    /// <summary>The archive a post list scenario starts from.</summary>
+    public sealed class ArchiveSpec
+    {
+        /// <summary>Creates an archive description.</summary>
+        /// <param name="published">How many published posts it holds.</param>
+        /// <param name="drafts">How many draft posts it holds.</param>
+        /// <param name="withBlocks">Whether every post carries a content block.</param>
+        public ArchiveSpec(int published, int drafts = 0, bool withBlocks = false)
+        {
+            Published = published;
+            Drafts = drafts;
+            WithBlocks = withBlocks;
+        }
+
+        /// <summary>Gets the number of published posts.</summary>
+        public int Published { get; }
+
+        /// <summary>Gets the number of draft posts.</summary>
+        public int Drafts { get; }
+
+        /// <summary>Gets whether the posts carry content blocks.</summary>
+        public bool WithBlocks { get; }
+    }
+
+    /// <summary>One entry of a post list response.</summary>
+    public sealed class ListedPost
+    {
+        /// <summary>Creates a listed entry.</summary>
+        /// <param name="title">The post title.</param>
+        /// <param name="slug">The post slug.</param>
+        /// <param name="published">The published date.</param>
+        /// <param name="hasBlocks">Whether the entry carries a blocks property.</param>
+        public ListedPost(string title, string slug, DateTime? published, bool hasBlocks)
+        {
+            Title = title;
+            Slug = slug;
+            Published = published;
+            HasBlocks = hasBlocks;
+        }
+
+        /// <summary>Gets the post title.</summary>
+        public string Title { get; }
+
+        /// <summary>Gets the post slug.</summary>
+        public string Slug { get; }
+
+        /// <summary>Gets the published date.</summary>
+        public DateTime? Published { get; }
+
+        /// <summary>Gets whether the entry carries a blocks property.</summary>
+        public bool HasBlocks { get; }
+    }
+
+    /// <summary>What the post list endpoint answered for a seeded archive.</summary>
+    public sealed class PostListOutcome
+    {
+        /// <summary>Creates an outcome.</summary>
+        /// <param name="status">The HTTP status.</param>
+        /// <param name="posts">The entries listed.</param>
+        /// <param name="publishedNewestFirst">The titles of the published posts seeded, newest first.</param>
+        public PostListOutcome(int status, IReadOnlyList<ListedPost> posts, IReadOnlyList<string> publishedNewestFirst)
+        {
+            Status = status;
+            Posts = posts;
+            PublishedNewestFirst = publishedNewestFirst;
+        }
+
+        /// <summary>Gets the HTTP status.</summary>
+        public int Status { get; }
+
+        /// <summary>Gets the entries listed.</summary>
+        public IReadOnlyList<ListedPost> Posts { get; }
+
+        /// <summary>Gets the titles of the seeded published posts, newest first.</summary>
+        public IReadOnlyList<string> PublishedNewestFirst { get; }
     }
 }
