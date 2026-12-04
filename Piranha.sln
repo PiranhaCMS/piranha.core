@@ -73,6 +73,12 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Piranha.Manager.LocalAuth",
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Piranha.AspNetCore.Hosting", "core\Piranha.AspNetCore.Hosting\Piranha.AspNetCore.Hosting.csproj", "{8AFA0D7F-BDD9-41E0-BC69-B2B762516F33}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05-4346-4AA6-1389-037BE0695223}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "acceptance", "acceptance", "{25852D48-217B-4318-BECB-5007AD5B3D90}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Piranha.AcceptanceTests", "tests\acceptance\Piranha.AcceptanceTests.csproj", "{118E2E21-36B7-4B54-BCF7-D7FDEB172E01}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -183,6 +189,10 @@ Global
 		{8AFA0D7F-BDD9-41E0-BC69-B2B762516F33}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{8AFA0D7F-BDD9-41E0-BC69-B2B762516F33}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{8AFA0D7F-BDD9-41E0-BC69-B2B762516F33}.Release|Any CPU.Build.0 = Release|Any CPU
+		{118E2E21-36B7-4B54-BCF7-D7FDEB172E01}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{118E2E21-36B7-4B54-BCF7-D7FDEB172E01}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{118E2E21-36B7-4B54-BCF7-D7FDEB172E01}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{118E2E21-36B7-4B54-BCF7-D7FDEB172E01}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -214,6 +224,8 @@ Global
 		{B91D76C2-5999-418D-81B6-D52EC32836A0} = {9C09AC36-71CF-4E0E-B7CE-C38969A3E123}
 		{A88D6D8D-725E-494F-91CD-440D87BFF21B} = {42A64587-89B5-48F2-84D4-85B97F7847F1}
 		{8AFA0D7F-BDD9-41E0-BC69-B2B762516F33} = {42A64587-89B5-48F2-84D4-85B97F7847F1}
+		{25852D48-217B-4318-BECB-5007AD5B3D90} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{118E2E21-36B7-4B54-BCF7-D7FDEB172E01} = {25852D48-217B-4318-BECB-5007AD5B3D90}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {CF88AA05-D127-4707-8214-A230F0DA569B}

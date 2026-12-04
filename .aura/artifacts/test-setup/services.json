@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "services": [
+    {
+      "name": "razorweb",
+      "command": "DOTNET_ROLL_FORWARD=Major dotnet run -f net9.0 --no-build --no-launch-profile --urls http://localhost:5080",
+      "cwd": "examples/RazorWeb",
+      "health_url": "http://localhost:5080/",
+      "timeout_s": 120,
+      "channels": [
+        "http",
+        "ui"
+      ]
+    }
+  ]
+}
