@@ -32,7 +32,7 @@ public static class PostServiceExtensions
     {
         ArgumentNullException.ThrowIfNull(service);
 
-        var post = await service.GetByIdAsync<DynamicPost>(postId);
+        var post = await service.GetByIdAsync<DynamicPost>(postId).ConfigureAwait(false);
 
         return ReadingTime.Calculate(post);
     }
