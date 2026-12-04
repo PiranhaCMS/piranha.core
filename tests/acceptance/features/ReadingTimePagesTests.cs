@@ -18,7 +18,9 @@ namespace Piranha.Acceptance.Features
         [Fact]
         public void PostPageShowsReadingTimeBesidePublishedDate()
         {
-            Assert.True(_dsl.PostPageShowsReadingTime() >= 1);
+            var (shown, expected) = _dsl.PostPageShowsReadingTime();
+            Assert.True(shown >= 1, "The post header shows no reading time");
+            Assert.Equal(expected, shown);
         }
 
         // AC-005
@@ -27,9 +29,13 @@ namespace Piranha.Acceptance.Features
         [Fact]
         public void ArchiveShowsReadingTimeForEachPost()
         {
-            var (posts, withReadingTime) = _dsl.ArchiveShowsReadingTimePerPost();
-            Assert.True(posts > 0);
-            Assert.Equal(posts, withReadingTime);
+            var cards = _dsl.ArchiveShowsReadingTimePerPost();
+            Assert.NotEmpty(cards);
+            foreach (var (shown, expected) in cards)
+            {
+                Assert.True(shown >= 1, "An archive card shows no reading time");
+                Assert.Equal(expected, shown);
+            }
         }
     }
 }

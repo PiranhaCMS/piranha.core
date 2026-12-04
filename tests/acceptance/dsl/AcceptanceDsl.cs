@@ -60,28 +60,57 @@ namespace Piranha.Acceptance.Dsl
 
         /// <summary>
         /// Opens the first post of the seeded archive and reads the minutes its header shows
-        /// beside the published date.
+        /// beside the published date, with the minutes the helper computes for that post's own text.
         /// </summary>
-        /// <returns>The minutes shown, or 0 when the header shows no reading time.</returns>
+        /// <returns>The minutes shown (0 when the header shows none) and the minutes expected.</returns>
         // AC-004
-        public int PostPageShowsReadingTime()
+        public (int Shown, int Expected) PostPageShowsReadingTime()
         {
             var permalink = Regex.Match(Page("/blog"), "<article>.*?<a href=\"(/blog/[^\"]+)\"", RegexOptions.Singleline);
             if (!permalink.Success)
             {
                 throw new InvalidOperationException("The archive lists no post to open");
             }
-            var meta = Regex.Match(Page(permalink.Groups[1].Value), "<p class=\"post-meta\">(.*?)</p>", RegexOptions.Singleline);
-            return MinutesIn(meta.Value);
+            var html = Page(permalink.Groups[1].Value);
+            var meta = Regex.Match(html, "<p class=\"post-meta\">(.*?)</p>", RegexOptions.Singleline);
+            return (MinutesIn(meta.Value), ExpectedMinutesOf(html));
         }
 
-        /// <summary>Opens the archive and counts its posts and those showing their own reading time.</summary>
-        /// <returns>The number of posts listed and the number showing "N min read".</returns>
+        /// <summary>
+        /// Opens the archive and, for every post listed, reads the "N min read" its card shows,
+        /// with the minutes the helper computes for the text of that post's own page.
+        /// </summary>
+        /// <returns>One entry per listed post: the minutes shown (0 when none) and the minutes expected.</returns>
         // AC-005
-        public (int Posts, int WithReadingTime) ArchiveShowsReadingTimePerPost()
+        public IReadOnlyList<(int Shown, int Expected)> ArchiveShowsReadingTimePerPost()
         {
             var articles = Regex.Split(Page("/blog"), "<article>").Skip(1).ToList();
-            return (articles.Count, articles.Count(a => MinutesIn(a) > 0));
+            return articles.Select(a =>
+            {
+                var link = Regex.Match(a, "<a href=\"(/blog/[^\"]+)\"");
+                if (!link.Success)
+                {
+                    throw new InvalidOperationException("An archive card links to no post");
+                }
+                return (MinutesIn(a), ExpectedMinutesOf(Page(link.Groups[1].Value)));
+            }).ToList();
+        }
+
+        private int ExpectedMinutesOf(string pageHtml)
+        {
+            var main = Regex.Match(pageHtml, "<main>(.*?)</main>", RegexOptions.Singleline);
+            if (!main.Success)
+            {
+                throw new InvalidOperationException("The post page has no <main> content to count");
+            }
+            // The post's blocks come first; the comment section after them is not post content.
+            var content = main.Groups[1].Value;
+            var comments = content.IndexOf("id=\"comments\"", StringComparison.Ordinal);
+            if (comments >= 0)
+            {
+                content = content.Substring(0, comments);
+            }
+            return ReadingTimeOf(new[] { Block(LibraryDriver.HtmlKind, content) });
         }
 
         private string Page(string path)
