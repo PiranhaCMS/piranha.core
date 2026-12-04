@@ -265,3 +265,40 @@ _Pvt_Extensions
 
 # Rider generated files
 .idea
+
+# AURA / AI agent runtime directories
+!.aura/
+.aura/*
+!.aura/secret-allowlist.json
+!.aura/artifacts/
+.aura/artifacts/*
+!.aura/artifacts/test-setup/
+.aura/artifacts/test-setup/**
+!.aura/artifacts/test-setup/services.json
+!.aura/artifacts/test-setup/*.start.sh
+!.aura/artifacts/test-setup/*.stop.sh
+!.aura/artifacts/project-description.md
+!.aura/artifacts/project-technical-specification.md
+!.aura/artifacts/overall-guidelines.md
+!.aura/artifacts/project-guidelines.md
+!.aura/artifacts/analysis-views.yml
+!.aura/artifacts/research/
+.aura/artifacts/research/*/imports/
+!.aura/artifacts/product-strategy.md
+!.aura/artifacts/analysis/
+.aura/artifacts/analysis/*
+!.aura/artifacts/analysis/baseline/
+!.aura/artifacts/analysis/baseline/**
+!.aura/artifacts/codebase-intelligence/
+!.aura/artifacts/codebase-intelligence/**
+.aura/artifacts/codebase-intelligence/**/*.stderr.log
+.agents/
+.codex/
+.claude/
+.github/skills/
+.skern/
+.github/copilot-instructions.md
+.github/copilot/settings.local.json
+.github/copilot/hooks/
+# End AURA / AI agent runtime directories
+.aura-sense/

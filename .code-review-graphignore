@@ -1,0 +1,15 @@
+# AURA installed files: agent skills, hooks and templates, not project code
+.agents/**
+.aura/**
+.claude/**
+.codex/**
+.skern/**
+.github/copilot/hooks/**
+.github/skills/**
+# End AURA installed files
+
+# Project: vendored and built front-end assets (not first-party source)
+core/Piranha.Manager/assets/dist/**
+core/Piranha.Manager.TinyMCE/assets/tinymce/**
+*.min.js
+*.min.css
