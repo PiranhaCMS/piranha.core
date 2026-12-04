@@ -35,7 +35,5 @@ ASP.NET Identity integration (`identity/`), example web apps (`examples/MvcWeb`,
 `examples/RazorWeb`) and xUnit test projects (`test/`).
 
 ## Open Items
-- Git remote: `origin` points at upstream PiranhaCMS/piranha.core; the fork
-  gurbuzali/piranha.core is not configured as a remote, so PRs cannot target it yet.
 - `.aura/settings.json` has no `git.base_branch` / `git.pr_required`.
 - Behavior that must be preserved and explicit non-goals: not yet defined.

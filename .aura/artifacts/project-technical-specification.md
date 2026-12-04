@@ -72,7 +72,7 @@ Where versions differ by framework, they are shown as net8.0 / net9.0.
 | Container Runtime | None in this repo |
 | CI/CD | GitHub Actions: `dotnet.yml` (Linux build/test + Coveralls), `dotnet_win.yml` (Windows build/test), `codeql-analysis.yml` (weekly + PR), `publish_to_nuget.yml` |
 | Hosting | Any ASP.NET Core host, chosen by the consuming app. Examples: `examples/MvcWeb`, `examples/RazorWeb` |
-| PR target (this testbed) | Fork `https://github.com/gurbuzali/piranha.core`. `origin` currently points to upstream; see Open Items in `user-project-description.md` |
+| PR target (this testbed) | Fork `https://github.com/gurbuzali/piranha.core`. `origin` is the fork (`git@github.com:gurbuzali/piranha.core.git`) |
 
 ## Development Tooling
 

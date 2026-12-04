@@ -141,7 +141,8 @@ cd core/Piranha.Manager && npm install && gulp min:js && gulp min:css
 
 Local environment notes, observed during bootstrap and not declared by the repository:
 
-- This machine has only the .NET 10 runtime. Prefix test runs with `DOTNET_ROLL_FORWARD=Major`, or install the net8/net9 runtimes.
+- This machine has only the .NET 10 runtime. Prefix test runs with `DOTNET_ROLL_FORWARD=Major`, or install the net8/net9 runtimes. CI runs on SDK 9.0.x.
+- Known flaky test: all DB-backed tests share one SQLite file (`piranha.tests.db`), and some test classes run in parallel outside the `Integration tests` collection. The first run after a build can fail `CommentTests*` fixtures (about 1 ms per failure). Rerun before treating it as a regression. Measured baseline: `test/Piranha.Tests` passes 937/937 in about 60 s. Details: `.aura/artifacts/codebase-intelligence/test-infrastructure.md`.
 - Scope a run with `--filter "FullyQualifiedName~<Class>"`. See `test-infrastructure.json` → `runtime_profile.scoped_commands`.
 - No linter or formatter is configured. Match the surrounding code style.
 
@@ -173,7 +174,7 @@ Local environment notes, observed during bootstrap and not declared by the repos
 ## Git & Pull Requests
 
 - Never commit on `master`; use a feature branch per work item.
-- PRs target the fork `gurbuzali/piranha.core`, never upstream `PiranhaCMS/piranha.core`. `origin` currently points to upstream, so configure the fork remote before the first PR. See Open Items in `user-project-description.md`.
+- PRs target the fork `gurbuzali/piranha.core`, never upstream `PiranhaCMS/piranha.core`. `origin` is the fork (`git@github.com:gurbuzali/piranha.core.git`).
 
 ## Issue Tracking
 

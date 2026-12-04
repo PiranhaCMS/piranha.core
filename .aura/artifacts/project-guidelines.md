@@ -8,7 +8,7 @@
 
 - Never write code on `master`. Each work item gets its own feature branch (`CONTRIBUTING.md`; AURA's Branch Gate enforces the same).
 - PRs target the personal fork **`gurbuzali/piranha.core`** (`master`), never upstream `PiranhaCMS/piranha.core` (from `user-project-description.md`).
-- **Open item:** `origin` currently points to upstream, and the fork is not configured as a remote. `.aura/settings.json` has no `git.base_branch` / `git.pr_required`. Configure both before the first PR.
+- `origin` is the fork (`git@github.com:gurbuzali/piranha.core.git`). **Open item:** `.aura/settings.json` has no `git.base_branch` / `git.pr_required`.
 - A work item is done when its PR is open against the fork (from `user-project-description.md`).
 - Commit messages are short imperative summaries, referencing an issue when one exists. Examples from history: "Fix user list N+1 queries", "Added DOM purification for Excerpt. Fixes #2163".
 
