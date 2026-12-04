@@ -19,10 +19,10 @@ namespace Piranha.Acceptance.Drivers
 
         private static readonly HttpClient Client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
 
-        /// <summary>Action seeding an archive page in the in-process host (parameters: title; observes archiveId).</summary>
+        /// <summary>Action seeding an archive page in the in-process host (parameters: title, optional slug; observes archiveId, archiveSlug, archivePermalink).</summary>
         public const string CreateArchiveAction = "CreateArchive";
 
-        /// <summary>Action seeding a post in the in-process host (parameters: archiveId, title, published, blockText; observes postId).</summary>
+        /// <summary>Action seeding a post in the in-process host (parameters: archiveId, title; optional published (null = draft, WebApiTestHost.FarFuture = future-dated), blockText, excerpt, category; observes postId).</summary>
         public const string CreatePostAction = "CreatePost";
 
         private readonly string _baseUrl;
@@ -38,7 +38,7 @@ namespace Piranha.Acceptance.Drivers
 
         private HttpDriver(WebApiTestHost host)
         {
-            _baseUrl = string.Empty;
+            _baseUrl = host.BaseAddress;
             _host = host;
             _client = host.Client;
         }
@@ -48,9 +48,15 @@ namespace Piranha.Acceptance.Drivers
         /// </summary>
         /// <param name="allowAnonymousAccess">Whether the Web API serves callers without the API permission.</param>
         /// <param name="callerHasPermission">Whether the calling user holds the post API permission.</param>
+        /// <param name="siteRouting">Whether Piranha's RoutingMiddleware serves archive pages too (off by default).</param>
+        /// <param name="baseAddress">The scheme and host requests are made to, e.g. https://example.org.</param>
         /// <returns>The driver; dispose it to stop the host.</returns>
-        public static HttpDriver InProcess(bool allowAnonymousAccess = true, bool callerHasPermission = false) =>
-            new HttpDriver(WebApiTestHost.Start(allowAnonymousAccess, callerHasPermission));
+        public static HttpDriver InProcess(
+            bool allowAnonymousAccess = true,
+            bool callerHasPermission = false,
+            bool siteRouting = false,
+            string baseAddress = WebApiTestHost.DefaultBaseAddress) =>
+            new HttpDriver(WebApiTestHost.Start(allowAnonymousAccess, callerHasPermission, siteRouting, baseAddress));
 
         /// <summary>Stops the in-process host, if this driver owns one.</summary>
         public void Dispose() => _host?.Dispose();
@@ -82,19 +88,29 @@ namespace Piranha.Acceptance.Drivers
         {
             if (_host != null && action == CreateArchiveAction)
             {
-                var id = _host.CreateArchive((string)parameters["title"]);
-                return new Result(true, new Dictionary<string, object> { ["archiveId"] = id });
+                var id = _host.CreateArchive((string)parameters["title"], Optional<string>(parameters, "slug"));
+                return new Result(true, new Dictionary<string, object>
+                {
+                    ["archiveId"] = id,
+                    ["archiveSlug"] = _host.GetArchiveSlug(id),
+                    ["archivePermalink"] = _host.GetArchivePermalink(id)
+                });
             }
             if (_host != null && action == CreatePostAction)
             {
                 var id = _host.CreatePost(
                     (Guid)parameters["archiveId"],
                     (string)parameters["title"],
-                    (DateTime?)parameters["published"],
-                    (string)parameters["blockText"]);
+                    Optional<DateTime?>(parameters, "published"),
+                    Optional<string>(parameters, "blockText"),
+                    Optional<string>(parameters, "excerpt"),
+                    Optional<string>(parameters, "category"));
                 return new Result(true, new Dictionary<string, object> { ["postId"] = id });
             }
             return new Result(false, new Dictionary<string, object> { ["error"] = "HttpDriver has no action " + action });
         }
+
+        private static T Optional<T>(IReadOnlyDictionary<string, object> parameters, string key) =>
+            parameters.TryGetValue(key, out var value) && value != null ? (T)value : default;
     }
 }

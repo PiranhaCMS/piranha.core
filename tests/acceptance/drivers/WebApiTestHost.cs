@@ -13,7 +13,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Piranha.AspNetCore.Services;
 using Piranha.AttributeBuilder;
+using Piranha.AspNetCore.Http;
 using Piranha.Data.EF.SQLite;
 using Piranha.Extend.Blocks;
 using Piranha.Models;
@@ -57,12 +59,26 @@ namespace Piranha.Acceptance.Drivers
         private readonly TestServer _server;
         private readonly Caller _caller;
 
-        private WebApiTestHost(TestServer server, Caller caller)
+        /// <summary>The base address used when none is given.</summary>
+        public const string DefaultBaseAddress = "http://localhost";
+
+        /// <summary>A published date far in the past; add days to order posts. Never relative to the wall clock.</summary>
+        public static readonly DateTime FarPast = new DateTime(2000, 1, 1, 12, 0, 0);
+
+        /// <summary>A published date far in the future, so a post stays unpublished-yet.</summary>
+        public static readonly DateTime FarFuture = new DateTime(2999, 1, 1, 12, 0, 0);
+
+        private WebApiTestHost(TestServer server, Caller caller, string baseAddress)
         {
             _server = server;
             _caller = caller;
+            BaseAddress = baseAddress;
+            server.BaseAddress = new Uri(baseAddress + "/");
             Client = server.CreateClient();
         }
+
+        /// <summary>Gets the address (scheme and host, no trailing slash) the host answers on.</summary>
+        public string BaseAddress { get; }
 
         /// <summary>Gets the client that calls the host over the in-memory pipe.</summary>
         public HttpClient Client { get; }
@@ -72,8 +88,14 @@ namespace Piranha.Acceptance.Drivers
         /// </summary>
         /// <param name="allowAnonymousAccess">Whether the Web API serves callers without the API permission.</param>
         /// <param name="callerHasPermission">Whether the calling user holds the post API permission.</param>
+        /// <param name="siteRouting">Whether Piranha's RoutingMiddleware serves the site's pages (archives) as well; off by default.</param>
+        /// <param name="baseAddress">The scheme and host requests are made to, e.g. https://example.org.</param>
         /// <returns>The running host; dispose it to release it.</returns>
-        public static WebApiTestHost Start(bool allowAnonymousAccess = true, bool callerHasPermission = false)
+        public static WebApiTestHost Start(
+            bool allowAnonymousAccess = true,
+            bool callerHasPermission = false,
+            bool siteRouting = false,
+            string baseAddress = DefaultBaseAddress)
         {
             HostLock.Wait();
             try
@@ -91,9 +113,17 @@ namespace Piranha.Acceptance.Drivers
                         services.AddAuthentication(CallerAuthHandler.Scheme)
                             .AddScheme<AuthenticationSchemeOptions, CallerAuthHandler>(CallerAuthHandler.Scheme, null);
                         services.AddControllers().AddApplicationPart(typeof(PostApiController).Assembly);
+                        if (siteRouting)
+                        {
+                            services.AddScoped<IApplicationService, ApplicationService>();
+                        }
                     })
                     .Configure(app =>
                     {
+                        if (siteRouting)
+                        {
+                            app.UseMiddleware<RoutingMiddleware>();
+                        }
                         app.UseRouting();
                         app.UseAuthentication();
                         app.UseAuthorization();
@@ -101,7 +131,7 @@ namespace Piranha.Acceptance.Drivers
                     });
                 var server = new TestServer(builder);
                 EnsureInitialized(server);
-                return new WebApiTestHost(server, caller);
+                return new WebApiTestHost(server, caller, (baseAddress ?? DefaultBaseAddress).TrimEnd('/'));
             }
             catch
             {
@@ -114,8 +144,9 @@ namespace Piranha.Acceptance.Drivers
         /// Creates an archive page.
         /// </summary>
         /// <param name="title">The archive title.</param>
+        /// <param name="slug">The archive slug; null lets Piranha derive it from the title. The database is shared by every host of the process, so use a unique slug.</param>
         /// <returns>The archive id.</returns>
-        public Guid CreateArchive(string title)
+        public Guid CreateArchive(string title, string slug = null)
         {
             using (var scope = _server.Services.CreateScope())
             {
@@ -125,9 +156,38 @@ namespace Piranha.Acceptance.Drivers
                 page.Id = Guid.NewGuid();
                 page.SiteId = site.Id;
                 page.Title = title;
-                page.Published = DateTime.Now.AddYears(-10);
+                page.Slug = slug;
+                page.Published = FarPast;
                 api.Pages.SaveAsync(page).GetAwaiter().GetResult();
                 return page.Id;
+            }
+        }
+
+        /// <summary>
+        /// Gets the saved slug of an archive.
+        /// </summary>
+        /// <param name="archiveId">The archive id.</param>
+        /// <returns>The slug, e.g. blog.</returns>
+        public string GetArchiveSlug(Guid archiveId)
+        {
+            using (var scope = _server.Services.CreateScope())
+            {
+                var api = scope.ServiceProvider.GetRequiredService<IApi>();
+                return api.Pages.GetByIdAsync<PageBase>(archiveId).GetAwaiter().GetResult().Slug;
+            }
+        }
+
+        /// <summary>
+        /// Gets the saved permalink (site-relative url) of an archive.
+        /// </summary>
+        /// <param name="archiveId">The archive id.</param>
+        /// <returns>The permalink, e.g. /blog; append /rss for the feed.</returns>
+        public string GetArchivePermalink(Guid archiveId)
+        {
+            using (var scope = _server.Services.CreateScope())
+            {
+                var api = scope.ServiceProvider.GetRequiredService<IApi>();
+                return api.Pages.GetByIdAsync<PageBase>(archiveId).GetAwaiter().GetResult().Permalink;
             }
         }
 
@@ -136,10 +196,18 @@ namespace Piranha.Acceptance.Drivers
         /// </summary>
         /// <param name="archiveId">The archive id.</param>
         /// <param name="title">The post title.</param>
-        /// <param name="published">The published date, or null for a draft.</param>
+        /// <param name="published">The published date: null for a draft, <see cref="FarFuture"/> for a future-dated post, otherwise a past date.</param>
         /// <param name="blockText">The text of a content block, or null for a post without blocks.</param>
+        /// <param name="excerpt">The excerpt, or null for none.</param>
+        /// <param name="category">The category title; null uses "Acceptance".</param>
         /// <returns>The post id.</returns>
-        public Guid CreatePost(Guid archiveId, string title, DateTime? published, string blockText = null)
+        public Guid CreatePost(
+            Guid archiveId,
+            string title,
+            DateTime? published,
+            string blockText = null,
+            string excerpt = null,
+            string category = null)
         {
             using (var scope = _server.Services.CreateScope())
             {
@@ -148,7 +216,8 @@ namespace Piranha.Acceptance.Drivers
                 post.Id = Guid.NewGuid();
                 post.BlogId = archiveId;
                 post.Title = title;
-                post.Category = new Taxonomy { Title = "Acceptance" };
+                post.Excerpt = excerpt;
+                post.Category = new Taxonomy { Title = category ?? "Acceptance" };
                 post.Published = published;
                 if (blockText != null)
                 {
