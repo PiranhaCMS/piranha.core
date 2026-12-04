@@ -128,6 +128,31 @@ internal sealed class PostService : IPostService
     }
 
     /// <summary>
+    /// Gets one page of the published posts of the specified blog, newest first.
+    /// </summary>
+    /// <param name="blogId">The blog id</param>
+    /// <param name="index">The zero-based page to fetch</param>
+    /// <param name="pageSize">The page size</param>
+    /// <returns>The posts on the page</returns>
+    public async Task<IEnumerable<T>> GetPublishedAsync<T>(Guid blogId, int index, int pageSize) where T : PostBase
+    {
+        var models = new List<T>();
+        var posts = await _repo.GetPublished(blogId, index, pageSize).ConfigureAwait(false);
+        var pages = new List<PageInfo>();
+
+        foreach (var postId in posts)
+        {
+            var post = await GetByIdAsync<T>(postId, pages).ConfigureAwait(false);
+
+            if (post != null)
+            {
+                models.Add(post);
+            }
+        }
+        return models;
+    }
+
+    /// <summary>
     /// Gets the available posts for the specified blog.
     /// </summary>
     /// <param name="siteId">The optional site id</param>
