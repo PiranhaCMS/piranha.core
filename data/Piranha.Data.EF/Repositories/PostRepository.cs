@@ -72,6 +72,13 @@ internal class PostRepository : IPostRepository
     /// <returns>The ids of the posts on the page</returns>
     public async Task<IEnumerable<Guid>> GetPublished(Guid blogId, int index, int pageSize)
     {
+        // A page whose offset does not fit an int lies beyond any possible last post
+        var offset = (long)index * pageSize;
+        if (offset > int.MaxValue)
+        {
+            return new List<Guid>();
+        }
+
         var now = DateTime.Now;
 
         return await _db.Posts
@@ -80,7 +87,7 @@ internal class PostRepository : IPostRepository
             .OrderByDescending(p => p.Published)
             .ThenByDescending(p => p.LastModified)
             .ThenBy(p => p.Title)
-            .Skip(index * pageSize)
+            .Skip((int)offset)
             .Take(pageSize)
             .Select(p => p.Id)
             .ToListAsync()

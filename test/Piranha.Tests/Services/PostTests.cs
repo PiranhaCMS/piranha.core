@@ -952,6 +952,19 @@ public class PostTests : BaseTestsAsync
     }
 
     [Fact]
+    public async Task GetPublishedWithAnOverflowingPageOffsetIsEmpty()
+    {
+        await WithArchive(3, 0, 0, async (api, archiveId) =>
+        {
+            // index * pageSize does not fit an int: the page lies far beyond the last post
+            var page = await api.Posts.GetPublishedAsync<Models.PostInfo>(archiveId, int.MaxValue, 10);
+
+            Assert.NotNull(page);
+            Assert.Empty(page);
+        });
+    }
+
+    [Fact]
     public async Task GetPublishedOfUnknownArchiveIsEmpty()
     {
         using (var api = CreateApi())
