@@ -260,6 +260,27 @@ namespace Piranha.Acceptance.Dsl
             return RestrictedArchiveFeed(published: true, permission: WebApiTestHost.MembersPermission, query: "");
         }
 
+        /// <summary>
+        /// Seeds an archive as described and requests <c>&lt;archive-url&gt;/&lt;relativePath&gt;</c> on the site-routing host,
+        /// which echoes the path and query the request was routed to.
+        /// </summary>
+        /// <param name="archive">The archive to seed.</param>
+        /// <param name="relativePath">The path below the archive url, e.g. no-such-post or 2024/3/category/travel; empty for the archive itself.</param>
+        /// <returns>The status (404 when routing left the request unrouted) and the echoed route.</returns>
+        // AC-001
+        // AC-002
+        // AC-003
+        // AC-004
+        public RoutedOutcome ArchiveRequestAnswer(ArchiveSpec archive, string relativePath)
+        {
+            using (var host = HttpDriver.InProcess(siteRouting: true, echoRoutedRequest: true))
+            {
+                var seeded = SeedArchive(host, archive, "unknown-" + Guid.NewGuid().ToString("N"));
+                var target = seeded.Permalink + (string.IsNullOrEmpty(relativePath) ? string.Empty : "/" + relativePath);
+                return Request(host, target, seeded.Id, null);
+            }
+        }
+
         private FeedOutcome RestrictedArchiveFeed(bool published, string permission, string query)
         {
             using (var host = HttpDriver.InProcess(siteRouting: true))
@@ -352,7 +373,7 @@ namespace Piranha.Acceptance.Dsl
             {
                 var postTitle = "Published post " + i.ToString("00");
                 var date = first.AddDays(i);
-                CreatePost(host, archiveId, postTitle, date, archive);
+                CreatePost(host, archiveId, postTitle, date, archive, i == 1 ? archive.PostSlug : null);
                 published.Add((postTitle, date));
             }
             for (var i = 1; i <= archive.Drafts; i++)
@@ -370,7 +391,7 @@ namespace Piranha.Acceptance.Dsl
                 published.OrderByDescending(p => p.Date).Select(p => (p.Title, p.Date)).ToList());
         }
 
-        private static void CreatePost(HttpDriver host, Guid archiveId, string title, DateTime? published, ArchiveSpec archive)
+        private static void CreatePost(HttpDriver host, Guid archiveId, string title, DateTime? published, ArchiveSpec archive, string slug = null)
         {
             host.Exec(
                 HttpDriver.CreatePostAction,
@@ -381,7 +402,9 @@ namespace Piranha.Acceptance.Dsl
                     ["published"] = published,
                     ["blockText"] = archive.WithBlocks ? "Some text in a content block" : null,
                     ["excerpt"] = archive.Excerpt,
-                    ["category"] = archive.Category
+                    ["category"] = archive.Category,
+                    ["slug"] = slug,
+                    ["tags"] = archive.Tag == null ? null : new[] { archive.Tag }
                 });
         }
 
@@ -470,13 +493,17 @@ namespace Piranha.Acceptance.Dsl
         /// <param name="futureDated">How many posts it holds that are published with a date still to come.</param>
         /// <param name="excerpt">The excerpt every post carries, or null for none.</param>
         /// <param name="category">The category every post is filed under, or null for the default.</param>
+        /// <param name="tag">The tag every post carries, or null for none.</param>
+        /// <param name="postSlug">The slug of the first published post, or null to derive it from its title.</param>
         public ArchiveSpec(
             int published,
             int drafts = 0,
             bool withBlocks = false,
             int futureDated = 0,
             string excerpt = null,
-            string category = null)
+            string category = null,
+            string tag = null,
+            string postSlug = null)
         {
             Published = published;
             Drafts = drafts;
@@ -484,6 +511,8 @@ namespace Piranha.Acceptance.Dsl
             FutureDated = futureDated;
             Excerpt = excerpt;
             Category = category;
+            Tag = tag;
+            PostSlug = postSlug;
         }
 
         /// <summary>Gets the number of published posts.</summary>
@@ -503,6 +532,12 @@ namespace Piranha.Acceptance.Dsl
 
         /// <summary>Gets the category every post is filed under, or null for the default.</summary>
         public string Category { get; }
+
+        /// <summary>Gets the tag every post carries, or null for none.</summary>
+        public string Tag { get; }
+
+        /// <summary>Gets the slug of the first published post, or null to derive it from its title.</summary>
+        public string PostSlug { get; }
     }
 
     /// <summary>One entry of a post list response.</summary>
@@ -671,6 +706,21 @@ namespace Piranha.Acceptance.Dsl
         public bool IsFeed =>
             string.Equals(ContentType, "application/rss+xml", StringComparison.OrdinalIgnoreCase)
             || string.Equals(Document?.Root?.Name.LocalName, "rss", StringComparison.Ordinal);
+
+        /// <summary>Gets the routed query parameters (empty when the echo carries none).</summary>
+        public IReadOnlyDictionary<string, string> Query
+        {
+            get
+            {
+                var at = Body.IndexOf('?');
+                return at < 0
+                    ? new Dictionary<string, string>()
+                    : Body.Substring(at + 1).Split('&', StringSplitOptions.RemoveEmptyEntries)
+                        .Select(p => p.Split('=', 2))
+                        .GroupBy(p => p[0])
+                        .ToDictionary(g => g.Key, g => g.Last().Length > 1 ? g.Last()[1] : string.Empty);
+            }
+        }
 
         /// <summary>Gets whether the request was routed as the archive page itself.</summary>
         public bool RoutedAsArchive => Body.StartsWith("/archive?id=" + ArchiveId, StringComparison.Ordinal);

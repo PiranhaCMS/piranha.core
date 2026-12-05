@@ -134,12 +134,21 @@ namespace Piranha.Acceptance.Drivers
                     {
                         if (siteRouting)
                         {
+                            const string OriginalPath = "acceptance.originalPath";
+                            app.Use(async (context, next) =>
+                            {
+                                context.Items[OriginalPath] = context.Request.Path.Value;
+                                await next();
+                            });
                             app.UseMiddleware<RoutingMiddleware>();
                             if (echoRoutedRequest)
                             {
                                 app.Run(async context =>
                                 {
-                                    context.Response.StatusCode = 200;
+                                    // A request routing left untouched was not routed anywhere: like any host
+                                    // with nothing left to serve it, answer 404 (and still show the path).
+                                    var routed = !string.Equals((string)context.Items[OriginalPath], context.Request.Path.Value, StringComparison.Ordinal);
+                                    context.Response.StatusCode = routed ? 200 : 404;
                                     context.Response.ContentType = "text/plain";
                                     await context.Response.WriteAsync(context.Request.Path + context.Request.QueryString.ToString());
                                 });
@@ -228,6 +237,7 @@ namespace Piranha.Acceptance.Drivers
         /// <param name="excerpt">The excerpt, or null for none.</param>
         /// <param name="category">The category title; null uses "Acceptance".</param>
         /// <param name="slug">The post slug; null lets Piranha derive it from the title.</param>
+        /// <param name="tags">The tag titles of the post, or null for none.</param>
         /// <returns>The post id.</returns>
         public Guid CreatePost(
             Guid archiveId,
@@ -236,7 +246,8 @@ namespace Piranha.Acceptance.Drivers
             string blockText = null,
             string excerpt = null,
             string category = null,
-            string slug = null)
+            string slug = null,
+            System.Collections.Generic.IEnumerable<string> tags = null)
         {
             using (var scope = _server.Services.CreateScope())
             {
@@ -249,6 +260,13 @@ namespace Piranha.Acceptance.Drivers
                 post.Excerpt = excerpt;
                 post.Category = new Taxonomy { Title = category ?? "Acceptance" };
                 post.Published = published;
+                if (tags != null)
+                {
+                    foreach (var tag in tags)
+                    {
+                        post.Tags.Add(new Taxonomy { Title = tag });
+                    }
+                }
                 if (blockText != null)
                 {
                     post.Blocks.Add(new TextBlock { Body = blockText });

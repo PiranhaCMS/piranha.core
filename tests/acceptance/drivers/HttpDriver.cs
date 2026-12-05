@@ -25,7 +25,7 @@ namespace Piranha.Acceptance.Drivers
         /// <summary>Action seeding an archive page in the in-process host (parameters: title, optional slug; observes archiveId, archiveSlug, archivePermalink).</summary>
         public const string CreateArchiveAction = "CreateArchive";
 
-        /// <summary>Action seeding a post in the in-process host (parameters: archiveId, title; optional published (null = draft, WebApiTestHost.FarFuture = future-dated), blockText, excerpt, category, slug; observes postId).</summary>
+        /// <summary>Action seeding a post in the in-process host (parameters: archiveId, title; optional published (null = draft, WebApiTestHost.FarFuture = future-dated), blockText, excerpt, category, slug, tags; observes postId).</summary>
         public const string CreatePostAction = "CreatePost";
 
         private readonly string _baseUrl;
@@ -120,7 +120,8 @@ namespace Piranha.Acceptance.Drivers
                     Optional<string>(parameters, "blockText"),
                     Optional<string>(parameters, "excerpt"),
                     Optional<string>(parameters, "category"),
-                    Optional<string>(parameters, "slug"));
+                    Optional<string>(parameters, "slug"),
+                    Optional<IEnumerable<string>>(parameters, "tags"));
                 return new Result(true, new Dictionary<string, object> { ["postId"] = id });
             }
             return new Result(false, new Dictionary<string, object> { ["error"] = "HttpDriver has no action " + action });
