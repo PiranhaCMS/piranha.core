@@ -384,22 +384,41 @@ public class RoutingMiddleware : MiddlewareBase
                         bool foundTag = false;
                         bool foundPage = false;
 
+                        // Set when a segment is not part of a valid archive parameter
+                        // form; the request is then not routed, so the host answers 404
+                        bool unknown = false;
+                        bool seenCategory = false;
+                        bool seenTag = false;
+                        bool foundMonth = false;
+                        // With feed routing off, a lone "rss" keeps falling through to the archive
+                        bool lenientRss = !_options.UseFeedRouting && IsFeedRequest(context, segments, pos);
+
                         for (var n = pos; n < segments.Length; n++)
                         {
+                            // A segment read as a category or tag slug is never an unknown segment
+                            bool slug = foundCategory || foundTag;
+
                             if (segments[n] == "category" && !foundPage)
                             {
+                                // A repeated keyword, or one right after a pending keyword, is unknown
+                                unknown |= seenCategory || foundCategory || foundTag;
+                                seenCategory = true;
                                 foundCategory = true;
                                 continue;
                             }
 
                             if (segments[n] == "tag" && !foundPage && !foundCategory)
                             {
+                                unknown |= seenTag || foundTag;
+                                seenTag = true;
                                 foundTag = true;
                                 continue;
                             }
 
                             if (segments[n] == "page")
                             {
+                                // "page" with a keyword still waiting for its value is unknown
+                                unknown |= foundCategory || foundTag || foundPage;
                                 foundPage = true;
                                 continue;
                             }
@@ -414,6 +433,10 @@ public class RoutingMiddleware : MiddlewareBase
                                     {
                                         query.Append("&category=");
                                         query.Append(categoryId);
+                                    }
+                                    else
+                                    {
+                                        unknown = true;
                                     }
                                 }
                                 finally
@@ -432,6 +455,10 @@ public class RoutingMiddleware : MiddlewareBase
                                     {
                                         query.Append("&tag=");
                                         query.Append(tagId);
+                                    }
+                                    else
+                                    {
+                                        unknown = true;
                                     }
                                 }
                                 finally
@@ -452,10 +479,12 @@ public class RoutingMiddleware : MiddlewareBase
                                 }
                                 catch
                                 {
-                                    // We don't care about the exception, we just
-                                    // discard malformed input
+                                    // Malformed page number
+                                    unknown = true;
                                 }
-                                // Page number should always be last, break the loop
+                                // Page number should always be last, anything after it is unknown
+                                unknown |= n < segments.Length - 1;
+                                foundPage = false;
                                 break;
                             }
 
@@ -474,24 +503,37 @@ public class RoutingMiddleware : MiddlewareBase
                                 }
                                 catch
                                 {
-                                    // We don't care about the exception, we just
-                                    // discard malformed input
+                                    // Not a year (the slug of a category or tag was read above)
+                                    unknown |= !slug && !lenientRss;
                                 }
                             }
                             else
                             {
                                 try
                                 {
+                                    // A third number after year and month is unknown
+                                    unknown |= foundMonth && !slug;
+                                    foundMonth = true;
                                     var month = Math.Max(Math.Min(Convert.ToInt32(segments[n]), 12), 1);
                                     query.Append("&month=");
                                     query.Append(month);
                                 }
                                 catch
                                 {
-                                    // We don't care about the exception, we just
-                                    // discard malformed input
+                                    // Not a month (the slug of a category or tag was read above)
+                                    unknown |= !slug;
                                 }
                             }
+                        }
+
+                        // A keyword still waiting for its value at the end is unknown too
+                        unknown |= foundCategory || foundTag || foundPage;
+
+                        if (unknown)
+                        {
+                            // Not a valid archive url: leave the request unrouted so the host answers 404
+                            await _next.Invoke(context);
+                            return;
                         }
                     }
                 }
