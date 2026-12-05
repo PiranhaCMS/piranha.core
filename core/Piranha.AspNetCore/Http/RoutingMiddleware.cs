@@ -10,7 +10,10 @@
 
 using System.Globalization;
 using System.Text;
+using System.Xml;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
@@ -323,6 +326,56 @@ public class RoutingMiddleware : MiddlewareBase
                             route.Append(segments[n]);
                         }
                     }
+                    else if (post == null && _options.UseFeedRouting && IsFeedRequest(context, segments, pos))
+                    {
+                        // This is a request for the archive's RSS feed, which is
+                        // never served for an unpublished archive (draft preview)
+                        if (!page.IsPublished)
+                        {
+                            await _next.Invoke(context);
+                            return;
+                        }
+
+                        var auth = context.RequestServices.GetService<IAuthorizationService>();
+
+                        if (!await IsAuthorizedAsync(auth, context.User, page.Permissions).ConfigureAwait(false))
+                        {
+                            context.Response.StatusCode = 401;
+                            return;
+                        }
+
+                        var prefix = service.Site.SitePrefix != null ? $"/{ service.Site.SitePrefix }" : "";
+                        var baseUrl = context.Request.Scheme + "://" + context.Request.Host.Host
+                            + (context.Request.Host.Port.HasValue ? $":{ context.Request.Host.Port }" : "") + prefix;
+                        var posts = await api.Posts.GetPublishedAsync<PostInfo>(page.Id, 0, ArchiveFeed.MaxItems)
+                            .ConfigureAwait(false);
+                        var visible = new List<PostInfo>();
+                        foreach (var p in posts)
+                        {
+                            if (await IsAuthorizedAsync(auth, context.User, p.Permissions).ConfigureAwait(false))
+                            {
+                                visible.Add(p);
+                            }
+                        }
+                        var feed = ArchiveFeed.Build(page, visible, baseUrl);
+
+                        using var stream = new MemoryStream();
+                        using (var writer = XmlWriter.Create(stream, new XmlWriterSettings { Encoding = new UTF8Encoding(false) }))
+                        {
+                            feed.Save(writer);
+                        }
+
+                        context.Response.StatusCode = 200;
+                        context.Response.ContentType = ArchiveFeed.ContentType;
+                        context.Response.ContentLength = stream.Length;
+
+                        if (!HttpMethods.IsHead(context.Request.Method))
+                        {
+                            stream.Position = 0;
+                            await stream.CopyToAsync(context.Response.Body).ConfigureAwait(false);
+                        }
+                        return;
+                    }
                     else if (post == null)
                     {
                         // This is an archive, check for archive params
@@ -471,6 +524,49 @@ public class RoutingMiddleware : MiddlewareBase
             }
         }
         await _next.Invoke(context);
+    }
+
+    /// <summary>
+    /// Checks the user against the public permissions of a content item, the
+    /// same way the model loader does when it loads a page or post.
+    /// </summary>
+    private static async Task<bool> IsAuthorizedAsync(IAuthorizationService auth, System.Security.Claims.ClaimsPrincipal user, IList<string> permissions)
+    {
+        if (permissions == null || permissions.Count == 0)
+        {
+            return true;
+        }
+
+        var currentPermissions = App.Permissions.GetPublicPermissions().Select(p => p.Name);
+
+        foreach (var permission in permissions)
+        {
+            if (!currentPermissions.Contains(permission))
+            {
+                continue;
+            }
+
+            if (auth == null || !(await auth.AuthorizeAsync(user, permission).ConfigureAwait(false)).Succeeded)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Checks if the request is a GET or HEAD request for the feed
+    /// of the archive, i.e. the only segment after it is "rss".
+    /// </summary>
+    /// <param name="context">The current http context</param>
+    /// <param name="segments">The url segments</param>
+    /// <param name="pos">The position after the archive</param>
+    /// <returns>If this is a feed request</returns>
+    private static bool IsFeedRequest(HttpContext context, string[] segments, int pos)
+    {
+        return (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+            && segments.Length == pos + 1
+            && string.Equals(segments[pos], "rss", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

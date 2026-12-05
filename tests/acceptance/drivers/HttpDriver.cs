@@ -17,12 +17,15 @@ namespace Piranha.Acceptance.Drivers
         /// <summary>Observation key holding the response body.</summary>
         public const string BodyKey = "body";
 
+        /// <summary>Observation key holding the response media type, e.g. application/rss+xml (absent when the response names none).</summary>
+        public const string ContentTypeKey = "contentType";
+
         private static readonly HttpClient Client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
 
-        /// <summary>Action seeding an archive page in the in-process host (parameters: title; observes archiveId).</summary>
+        /// <summary>Action seeding an archive page in the in-process host (parameters: title, optional slug; observes archiveId, archiveSlug, archivePermalink).</summary>
         public const string CreateArchiveAction = "CreateArchive";
 
-        /// <summary>Action seeding a post in the in-process host (parameters: archiveId, title, published, blockText; observes postId).</summary>
+        /// <summary>Action seeding a post in the in-process host (parameters: archiveId, title; optional published (null = draft, WebApiTestHost.FarFuture = future-dated), blockText, excerpt, category, slug; observes postId).</summary>
         public const string CreatePostAction = "CreatePost";
 
         private readonly string _baseUrl;
@@ -38,7 +41,7 @@ namespace Piranha.Acceptance.Drivers
 
         private HttpDriver(WebApiTestHost host)
         {
-            _baseUrl = string.Empty;
+            _baseUrl = host.BaseAddress;
             _host = host;
             _client = host.Client;
         }
@@ -48,25 +51,39 @@ namespace Piranha.Acceptance.Drivers
         /// </summary>
         /// <param name="allowAnonymousAccess">Whether the Web API serves callers without the API permission.</param>
         /// <param name="callerHasPermission">Whether the calling user holds the post API permission.</param>
+        /// <param name="siteRouting">Whether Piranha's RoutingMiddleware serves archive pages too (off by default).</param>
+        /// <param name="baseAddress">The scheme and host requests are made to, e.g. https://example.org.</param>
+        /// <param name="routingOptions">Configures the RoutingMiddleware options (e.g. UseFeedRouting); null keeps the defaults.</param>
+        /// <param name="echoRoutedRequest">Whether a request routing did not answer is answered with the routed path and query as plain text.</param>
         /// <returns>The driver; dispose it to stop the host.</returns>
-        public static HttpDriver InProcess(bool allowAnonymousAccess = true, bool callerHasPermission = false) =>
-            new HttpDriver(WebApiTestHost.Start(allowAnonymousAccess, callerHasPermission));
+        public static HttpDriver InProcess(
+            bool allowAnonymousAccess = true,
+            bool callerHasPermission = false,
+            bool siteRouting = false,
+            string baseAddress = WebApiTestHost.DefaultBaseAddress,
+            Action<Piranha.AspNetCore.RoutingOptions> routingOptions = null,
+            bool echoRoutedRequest = false) =>
+            new HttpDriver(WebApiTestHost.Start(allowAnonymousAccess, callerHasPermission, siteRouting, baseAddress, routingOptions, echoRoutedRequest));
 
         /// <summary>Stops the in-process host, if this driver owns one.</summary>
         public void Dispose() => _host?.Dispose();
 
         /// <summary>Gets a page of the site.</summary>
         /// <param name="target">The site-relative path, e.g. /blog.</param>
-        /// <returns>The observation: status and body.</returns>
+        /// <returns>The observation: status, body and, when the response names one, the media type.</returns>
         public Result Fetch(string target)
         {
             try
             {
                 var response = _client.GetAsync(_baseUrl + target).GetAwaiter().GetResult();
                 var body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-                return new Result(
-                    response.IsSuccessStatusCode,
-                    new Dictionary<string, object> { [StatusKey] = (int)response.StatusCode, [BodyKey] = body });
+                var observation = new Dictionary<string, object> { [StatusKey] = (int)response.StatusCode, [BodyKey] = body };
+                var mediaType = response.Content.Headers.ContentType?.MediaType;
+                if (mediaType != null)
+                {
+                    observation[ContentTypeKey] = mediaType;
+                }
+                return new Result(response.IsSuccessStatusCode, observation);
             }
             catch (HttpRequestException ex)
             {
@@ -82,19 +99,34 @@ namespace Piranha.Acceptance.Drivers
         {
             if (_host != null && action == CreateArchiveAction)
             {
-                var id = _host.CreateArchive((string)parameters["title"]);
-                return new Result(true, new Dictionary<string, object> { ["archiveId"] = id });
+                var id = _host.CreateArchive(
+                    (string)parameters["title"],
+                    Optional<string>(parameters, "slug"),
+                    !parameters.TryGetValue("published", out var pub) || (bool)pub,
+                    Optional<string>(parameters, "permission"));
+                return new Result(true, new Dictionary<string, object>
+                {
+                    ["archiveId"] = id,
+                    ["archiveSlug"] = _host.GetArchiveSlug(id),
+                    ["archivePermalink"] = _host.GetArchivePermalink(id)
+                });
             }
             if (_host != null && action == CreatePostAction)
             {
                 var id = _host.CreatePost(
                     (Guid)parameters["archiveId"],
                     (string)parameters["title"],
-                    (DateTime?)parameters["published"],
-                    (string)parameters["blockText"]);
+                    Optional<DateTime?>(parameters, "published"),
+                    Optional<string>(parameters, "blockText"),
+                    Optional<string>(parameters, "excerpt"),
+                    Optional<string>(parameters, "category"),
+                    Optional<string>(parameters, "slug"));
                 return new Result(true, new Dictionary<string, object> { ["postId"] = id });
             }
             return new Result(false, new Dictionary<string, object> { ["error"] = "HttpDriver has no action " + action });
         }
+
+        private static T Optional<T>(IReadOnlyDictionary<string, object> parameters, string key) =>
+            parameters.TryGetValue(key, out var value) && value != null ? (T)value : default;
     }
 }

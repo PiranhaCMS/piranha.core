@@ -47,6 +47,11 @@ public sealed class RoutingOptions
     public bool UseSitemapRouting { get; set; } = true;
 
     /// <summary>
+    /// Gets/sets if archive feed routing should be used.
+    /// </summary>
+    public bool UseFeedRouting { get; set; } = true;
+
+    /// <summary>
     /// Gets/sets if startpage routing for empty URL's
     /// should be used.
     /// </summary>
